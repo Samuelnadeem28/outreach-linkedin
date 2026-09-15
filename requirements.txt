@@ -1,0 +1,6 @@
+flask
+selenium
+pyperclip
+openpyxl
+requests
+keyboard

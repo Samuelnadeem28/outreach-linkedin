@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+data/*
+!data/.gitkeep
+.venv/
+test-results/
+.rollback-backup/
+local_settings.json
+.env
+.env.*
+!.env.example
+*.sqlite3*
+*.log
+chrome-profile/
+downloads/
