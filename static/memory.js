@@ -14,7 +14,8 @@
   function navigate(view) { document.querySelector(`[data-view="${view}"]`).click(); }
   function rows() { const q=$('memorySearch').value.toLowerCase(), filter=$('memoryFilter').value; return contacts.filter(c => (filter==='all'||(filter==='due'?due(c):c.status===filter)) && `${c.name} ${c.summary||''} ${c.action||''}`.toLowerCase().includes(q)).sort((a,b)=>Number(due(b))-Number(due(a))||(b.updated||0)-(a.updated||0)); }
   function renderList() {
-    const filtered=rows(); $('memoryContacts').innerHTML=filtered.length ? filtered.map(c=>`<button type="button" class="conversation-row ${selected===c.url?'selected':''}" data-contact="${escape(c.url)}"><span class="avatar">${escape(initials(c.name))}</span><span class="conversation-copy"><strong>${escape(c.name||'Unnamed contact')}</strong><span>${escape(c.summary||c.messages?.at(-1)?.text||'No conversation captured yet')}</span><small>${escape(labels[c.status]||c.status)}${due(c)?' · Due now':''}</small></span><span class="row-chevron">›</span></button>`).join('') : '<div class="empty-state"><h3>No conversations here yet</h3><p>Use your Outreach targets, paste sheet rows, or enable Sidekick. Your contacts stay in this app.</p></div>';
+    const filtered=rows(),scrollTop=$('memoryContacts').scrollTop;$('conversationCount').textContent=`${filtered.length} conversations · ${contacts.filter(due).length} due for follow-up`; $('memoryContacts').innerHTML=filtered.length ? filtered.map(c=>`<button type="button" class="conversation-row ${selected===c.url?'selected':''}" data-contact="${escape(c.url)}"><span class="avatar">${escape(initials(c.name))}</span><span class="conversation-copy"><strong>${escape(c.name||'Unnamed contact')}</strong><span>${escape(c.summary||c.messages?.at(-1)?.text||'No conversation captured yet')}</span><small>${escape(labels[c.status]||c.status)}${due(c)?' · Due now':''}</small></span><span class="row-chevron">›</span></button>`).join('') : '<div class="empty-state"><h3>No conversations here yet</h3><p>Use your Outreach targets, paste sheet rows, or enable Sidekick. Your contacts stay in this app.</p></div>';
+    $('memoryContacts').scrollTop=scrollTop;
     $('memoryContacts').querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>{selected=b.dataset.contact;renderList();renderDetail();});
   }
   function renderDetail() {
@@ -27,15 +28,17 @@
     action('protectContact',async()=>{if(c.status==='dnc'&&!confirm('Clear this contact’s opt-out protection?'))return;await api('/contact',{url:c.url,status:c.status==='dnc'?'replied':'dnc'});await refresh(true);});
   }
   function renderDashboard(monitor) {
-    const metrics=[['Contacts',contacts.length,'Saved in this workspace'],['Due now',contacts.filter(due).length,'Ready for your review'],['Replies',contacts.filter(c=>c.status==='replied').length,'Continue personally'],['Protected',contacts.filter(c=>c.status==='dnc').length,'Excluded from outreach']];
+    $('todaySummary').textContent=`${contacts.filter(due).length} follow-ups due · ${contacts.filter(c=>c.status==='replied').length} conversations with replies`;
+    const metrics=[['Contacts',contacts.length,'In this workspace'],['Due',contacts.filter(due).length,'Follow-ups to review'],['Replied',contacts.filter(c=>c.status==='replied').length,'Conversation in progress'],['Do not contact',contacts.filter(c=>c.status==='dnc').length,'Sending blocked']];
     $('memoryStats').innerHTML=metrics.map(([label,value,hint])=>`<div class="metric-card"><span>${label}</span><strong>${value}</strong><small>${hint}</small></div>`).join('');
     const stale=!monitor.synced||Date.now()/1000-monitor.synced>100;
     $('monitorBadge').textContent=stale?'Offline':'Connected';$('monitorBadge').className='status-pill '+(stale?'':'connected');
     $('monitorState').textContent=monitor.status||'Waiting for the extension';
-    $('monitorMetrics').innerHTML=`<span>Discovered<strong>${monitor.discovered||0}</strong></span><span>Captured<strong>${monitor.captured||0}</strong></span><span>Pending sync<strong>${monitor.pending||0}</strong></span>`;
+    $('monitorMetrics').innerHTML=`<span>Discovered<strong>${monitor.discovered||0}</strong></span><span>Captured<strong>${monitor.captured||0}</strong></span><span>Queued<strong>${monitor.queued||0}</strong></span><span>Failed<strong>${monitor.failed||0}</strong></span>`;
+    $('scanEvents').innerHTML=(monitor.events||[]).map(e=>`<div class="activity-row"><span>${escape(e.text)}</span><time>${date(e.at/1000)}</time></div>`).join('')||'<p class="subtle">No scan events received yet.</p>';
     $('monitorHelp').textContent=monitor.last_error||(!contacts.length?'A sync connection alone does not mean conversations were captured. Use Outreach targets now, or connect the extension and start a scan.':`Last sync: ${date(monitor.synced)}. ${stale?'Open Chrome and enable Sidekick to resume.':'New observations appear automatically.'}`);
     const next=contacts.filter(c=>due(c)||c.status==='replied'||c.status==='needs_check').slice(0,5);
-    $('nextActions').innerHTML=next.length?next.map(c=>`<button type="button" class="priority-row" data-next="${escape(c.url)}"><span class="avatar">${escape(initials(c.name))}</span><span><strong>${escape(c.name)}</strong><small>${due(c)?'Follow-up due':c.status==='replied'?'New reply to review':'Check sender identity'}</small></span><span>↗</span></button>`).join(''):'<div class="empty-state compact"><h3>You’re ready to get started</h3><p>Add your current Outreach targets or import your sheet from Follow-ups.</p></div>';
+    $('nextActions').innerHTML=next.length?next.map(c=>`<button type="button" class="priority-row" data-next="${escape(c.url)}"><span class="avatar">${escape(initials(c.name))}</span><span><strong>${escape(c.name)}</strong><small>${due(c)?'Follow-up due':c.status==='replied'?'New reply to review':'Check sender identity'}</small></span><span>↗</span></button>`).join(''):'<div class="empty-state compact"><h3>No pending actions</h3><p>Replies and due reminders will appear here.</p></div>';
     $('nextActions').querySelectorAll('[data-next]').forEach(b=>b.onclick=()=>{selected=b.dataset.next;navigate('followups');renderList();renderDetail();});
     $('recentActivity').innerHTML=contacts.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,8).map(c=>`<div class="activity-row"><span class="activity-dot"></span><span><strong>${escape(c.name)}</strong> · ${escape(labels[c.status]||c.status)}</span><time>${date(c.updated)}</time></div>`).join('')||'<p class="subtle">Activity appears as you add contacts, scrape conversations and send outreach.</p>';
   }
@@ -46,6 +49,8 @@
   action('importPaste',()=>importText($('sheetPaste').value));
   $('memoryImport').onchange=async()=>{try{if($('memoryImport').files[0])await importText(await $('memoryImport').files[0].text());}catch(e){$('memoryError').textContent=e.message;}};
   action('pairMemory',async()=>{$('pairToken').textContent=(await api('/pair')).token;});
+  action('scanFromApp',async()=>{await api('/command',{action:'rescan'});$('monitorHelp').textContent='Scan requested. The extension will pick it up on its next sync.';});
+  action('pauseFromApp',async()=>{await api('/command',{action:'pause'});$('monitorHelp').textContent='Pause requested. Waiting for the extension to acknowledge it.';});
   action('refreshMemory',()=>refresh(true));action('dashboardFollowups',()=>navigate('followups'));
   action('dueBatch',()=>{const list=contacts.filter(due);if(!list.length)throw Error('No unanswered contacts are due yet. Add a reminder to set the next follow-up date.');$('names').value=list.map(c=>c.name).join('\n');$('urls').value=list.map(c=>c.url).join('\n');window.followupBatch=true;navigate('setup');alert(`${list.length} due contacts prepared. Your existing follow-up slots will be used. Press Start when ready.`);});
   $('memorySearch').oninput=renderList;$('memoryFilter').onchange=renderList;

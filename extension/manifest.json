@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Outreach Sidekick",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Local conversation memory for the Outreach console.",
   "permissions": [
     "storage",

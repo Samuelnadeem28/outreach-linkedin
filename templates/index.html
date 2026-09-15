@@ -4,9 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Outreach — Console</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#0c0d11; --panel:#08090c; --card:#14161d; --card2:#191c25; --soft:#1c1f29;
@@ -210,10 +207,10 @@
   <aside class="side">
     <div class="brand" id="brand">
       <span class="mk"><span class="dot"></span><span data-ico="linkedin"></span></span>
-      <div><h1>Outreach</h1><small>Console</small></div>
+      <div><h1>Outreach</h1><small>Workspace</small></div>
     </div>
     <nav class="nav">
-      <button type="button" class="nav-item on" data-view="setup" data-title="Session &amp; Targets"><span data-ico="key"></span> Outreach</button>
+      <button type="button" class="nav-item on" data-view="setup" data-title="Outreach"><span data-ico="key"></span> Outreach</button>
       <button type="button" class="nav-item" data-view="messages" data-title="Messages"><span data-ico="message"></span> Messages <span class="tag" id="navMsg">3</span></button>
       <button type="button" class="nav-item" data-view="library" data-title="Message Library"><span data-ico="book"></span> Library</button>
       <button type="button" class="nav-item" data-view="controls" data-title="AI, Timing &amp; Safety"><span data-ico="sliders"></span> Controls</button>
@@ -238,15 +235,15 @@
 
   <main class="main">
     <div class="head">
-      <div><h2 class="ttl" id="viewTitle">Session &amp; Targets</h2><div class="st">Hey Samuel — configure your run, then hit start. <span class="saved" id="savedTag" style="display:inline-flex;margin-left:8px;"><span data-ico="check"></span> saved</span></div></div>
-      <div class="date"><div style="text-align:center;"><div class="d" id="dnum">–</div><div class="m" id="dmon">Today</div></div></div>
+      <div><h2 class="ttl" id="viewTitle">Outreach</h2><div class="st"><span id="viewSubtitle">Choose your recipients and prepare a run.</span> <span class="saved" id="savedTag" style="display:inline-flex;margin-left:8px;"><span data-ico="check"></span> saved</span></div></div>
+      <button type="button" id="activityToggle" class="sk-button" aria-expanded="false" aria-controls="runActivity">Run activity</button><div class="date"><div style="text-align:center;"><div class="d" id="dnum">–</div><div class="m" id="dmon">Today</div></div></div>
     </div>
 
     <section class="view on" id="view-setup">
       <div class="card">
         <div class="card-h"><span class="ic" data-ico="key"></span><div><h3>Session &amp; Targets</h3><p>Your li_at cookie and the people you're reaching out to.</p></div></div>
         <label class="lbl" for="li_at">li_at Session Cookie</label>
-        <input class="inp" id="li_at" required placeholder="Paste your li_at cookie value" style="margin-bottom:16px;">
+        <input class="inp" id="li_at" type="password" autocomplete="off" required placeholder="Paste your li_at cookie value" style="margin-bottom:16px;">
         <div class="row2">
           <div><label class="lbl" for="names">Names <span class="hint">(one per line)</span></label>
             <textarea class="inp" id="names" rows="8" required placeholder="John Smith&#10;Jane Doe"></textarea></div>
@@ -373,20 +370,20 @@
       <div id="scrapeSheet" style="display:none;"></div>
     </section>
     <section class="view workspace-view" id="view-dashboard">
-      <div class="workspace-heading"><div><span class="eyebrow">YOUR WORKSPACE</span><h2>A clear next move.</h2><p>Your outreach, conversations and follow-ups in one place.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
+      <div class="workspace-heading"><div><h2>Today</h2><p id="todaySummary">Your conversations and next actions.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
       <div class="metric-grid" id="memoryStats"></div>
-      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Next up</h3><span class="subtle">Your priorities</span></div><div id="nextActions"></div></article><article class="card"><div class="section-heading"><h3>Sidekick connection</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><div id="monitorMetrics" class="monitor-metrics"></div><p class="hint" id="monitorHelp"></p><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
+      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Needs attention</h3><span class="subtle">Replies and reminders</span></div><div id="nextActions"></div></article><article class="card"><div class="section-heading"><h3>Inbox monitor</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><div id="monitorMetrics" class="monitor-metrics"></div><p class="hint" id="monitorHelp"></p><div class="detail-actions"><button type="button" id="scanFromApp" class="sk-button">Scan inbox</button><button type="button" id="pauseFromApp" class="sk-button">Pause</button></div><details><summary>Scan activity</summary><div id="scanEvents"></div></details><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
       <article class="card"><div class="section-heading"><h3>Recent activity</h3><button type="button" class="sk-button" id="refreshMemory">Refresh</button></div><div id="recentActivity"></div></article>
     </section>
     <section class="view workspace-view" id="view-followups">
-      <div class="workspace-heading"><div><span class="eyebrow">KEEP THE CONVERSATION GOING</span><h2>Follow-ups</h2><p>See what happened. Decide what comes next.</p></div><button type="button" id="dueBatch" class="sk-button primary">Prepare due batch</button></div>
+      <div class="workspace-heading"><div><h2>Conversations</h2><p id="conversationCount">Manage replies and upcoming follow-ups.</p></div><button type="button" id="dueBatch" class="sk-button primary">Prepare due batch</button></div>
       <div class="followup-toolbar"><label class="search-field"><span>Search</span><input id="memorySearch" placeholder="Name, summary or next step"></label><select id="memoryFilter" aria-label="Filter conversations"><option value="all">All conversations</option><option value="due">Due now</option><option value="no_reply">Awaiting reply</option><option value="replied">Replied</option><option value="needs_check">Needs a check</option><option value="dnc">Do not contact</option></select><button type="button" class="sk-button" id="copyTargets">Use Outreach targets</button><a class="sk-button" href="/api/memory/export">Export</a></div>
       <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details>
       <p id="memoryError" role="status" class="feedback"></p><div class="conversation-layout"><div id="memoryContacts" class="conversation-list"></div><article id="contactDetail" class="contact-detail card"><div class="empty-state"><h3>Select a conversation</h3><p>Its history, summary and next step will appear here.</p></div></article></div>
     </section>
   </main>
 
-  <aside class="monitor">
+  <aside class="monitor" id="runActivity" aria-label="Run activity"><button type="button" id="activityClose" class="sk-button">Close activity</button>
     <p class="mon-h">Live Monitor</p>
     <div class="ring-wrap"><div class="ring">
       <svg viewBox="0 0 152 152"><defs><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c99a4e"/><stop offset="1" stop-color="#eccf92"/></linearGradient></defs>
@@ -453,8 +450,11 @@
   document.querySelectorAll('.nav-item').forEach(n=>n.onclick=()=>{
     document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('on'));n.classList.add('on');
     document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('view-'+n.dataset.view).classList.add('on');
-    $('viewTitle').innerHTML=n.dataset.title;});
+    $('viewTitle').textContent=n.dataset.title;document.body.dataset.view=n.dataset.view;const subtitles={setup:'Choose your recipients and prepare a run.',messages:'Write the messages your outreach will use.',library:'Keep previous messages available for duplicate detection.',controls:'Set the pace and behavior of your run.',leads:'Every recipient, with their recorded outcome.',scraper:'Read conversation history and capture useful details.',dashboard:'An overview of your outreach workspace.',followups:'Track conversations and decide when to follow up.'};$('viewSubtitle').textContent=subtitles[n.dataset.view]||'';});
 
+  function toggleActivity(open){document.body.classList.toggle('show-activity',open);$('activityToggle').setAttribute('aria-expanded',String(open));}
+  $('activityToggle').onclick=()=>toggleActivity(!document.body.classList.contains('show-activity'));
+  $('activityClose').onclick=()=>toggleActivity(false);
   function slotHTML(n){return `<div class="slot" data-slot="${n}"><div class="slot-top"><span class="slot-name"><span class="slot-badge">${n}</span> Slot ${n}</span><span class="bcount">1 bubble</span></div><textarea class="inp msg-input" rows="3" placeholder="Hey [Name], ..."></textarea><div class="extras"></div><button type="button" class="addbtn">${ico('plus')} Add follow-up bubble</button></div>`;}
   function addExtra(slot,val){const w=document.createElement('div');w.className='extra';
     w.innerHTML=`<div class="arrow">↓ THEN</div><textarea class="inp msg-input" rows="2" placeholder="Follow-up bubble..."></textarea><button type="button" class="rm">${ico('x')}</button>`;
@@ -525,11 +525,12 @@
 
   function setBotState(s){botState=s;const pb=$('pauseBtn'),rb=$('resumeBtn'),sb=$('startBtn'),sd=$('stateDisplay'),sl=$('statusline'),br=$('brand');
     br.classList.toggle('live',s==='running');sl.className='statusline'+(s==='running'?' running':s==='paused'?' paused':'');
-    if(s==='running'){pb.style.display='';rb.style.display='none';sb.disabled=true;sd.textContent='Running';}
+    if(s==='running'){toggleActivity(true);pb.style.display='';rb.style.display='none';sb.disabled=true;sd.textContent='Running';}
     else if(s==='paused'){pb.style.display='none';rb.style.display='';sb.disabled=true;sd.textContent='Paused';}
     else{pb.style.display='';rb.style.display='none';sb.disabled=false;sd.textContent='Idle';if(cdI)clearInterval(cdI);countdown=0;setCd('-');}}
 
   $('retryFailed').onclick=()=>{const failed=Object.values(dmLeads).filter(row=>row.status==='fail');if(!failed.length){alert('No failed rows to retry. Replied and protected contacts are excluded.');return;}$('names').value=failed.map(row=>row.name).join('\n');$('urls').value=failed.map(row=>row.url).join('\n');window.followupBatch=false;document.querySelector('[data-view="setup"]').click();alert(`${failed.length} failed rows prepared. Press Start to retry.`);};
+  $('dmForm').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input,select'))e.preventDefault();});
   $('startBtn').onclick=()=>$('dmForm').requestSubmit();
   $('pauseBtn').onclick=async()=>{await fetch('/pause',{method:'POST'});setBotState('paused');};
   $('resumeBtn').onclick=async()=>{await fetch('/resume',{method:'POST'});setBotState('running');};

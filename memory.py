@@ -148,14 +148,27 @@ def attach(app, summarize):
         if not summary_lock.acquire(blocking=False):
             return
         try:
-            for c in all_contacts():
-                if not c.get('summary_pending'):
-                    continue
-                note = summarize(c['name'], c['messages'])
+            pending = [c for c in all_contacts() if c.get('summary_pending') and c.get('summary_retry_at', 0) <= time.time()]
+            for c in pending[:8]:
+                # Persist a cooldown before a network call so unavailable Gemini keys do not spin.
+                with connect() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    row = db.execute('SELECT data FROM contacts WHERE url=?', (c['url'],)).fetchone()
+                    if not row:
+                        continue
+                    latest = json.loads(row[0])
+                    latest['summary_retry_at'] = time.time() + 300
+                    db.execute('UPDATE contacts SET data=? WHERE url=?', (json.dumps(latest), c['url']))
+                try:
+                    note = summarize(c['name'], c['messages'])
+                except Exception:
+                    note = None
                 if note:
                     with connect() as db:
                         db.execute('BEGIN IMMEDIATE')
                         row = db.execute('SELECT data FROM contacts WHERE url=?', (c['url'],)).fetchone()
+                        if not row:
+                            continue
                         current = json.loads(row[0])
                         if current.get('digest') == c.get('digest'):
                             current.update(summary=note.get('summary', ''), action=note.get('suggested_action', ''), summary_pending=False)
@@ -226,6 +239,18 @@ def attach(app, summarize):
         except (ValueError, KeyError) as e:
             return jsonify(error=str(e)), 400
 
+    @app.post('/api/memory/command')
+    def monitor_command():
+        action = request.get_json().get('action')
+        if action not in ('rescan', 'pause'):
+            return jsonify(error='Unsupported monitor command'), 400
+        command = {'id': secrets.token_urlsafe(16), 'action': action, 'created': time.time()}
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            # A more recent explicit control supersedes older queued controls.
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('commands', json.dumps([command])))
+        return jsonify(status='queued', id=command['id'])
+
     @app.post('/api/memory/sync')
     def sync():
         data = request.get_json()
@@ -239,9 +264,14 @@ def attach(app, summarize):
             except (ValueError, KeyError):
                 continue
         with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('monitor', json.dumps(dict(data.get('monitor', {}), synced=time.time()))))
+            row = db.execute("SELECT value FROM settings WHERE key='commands'").fetchone()
+            acknowledged = set(data.get('command_acks', []))
+            commands = [c for c in (json.loads(row[0]) if row else []) if c['id'] not in acknowledged and time.time() - c['created'] < 3600]
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('commands', json.dumps(commands)))
         threading.Thread(target=summarize_pending, daemon=True).start()
-        return jsonify(accepted=accepted)
+        return jsonify(accepted=accepted, commands=commands)
 
     @app.post('/api/memory/summarize')
     def summary():

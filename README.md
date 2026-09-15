@@ -41,7 +41,7 @@ Outreach remains the opening screen, with all original message configuration and
 2. In Chrome extensions, enable Developer mode and load the `extension` directory unpacked (or press Reload on an already installed copy).
 3. In Dashboard, expand Connect extension and copy the pairing token.
 4. Open Sidekick's popup, paste the token and enter your exact LinkedIn display name. Save and enable. Use Scan now for a fresh inbox scan.
-5. Keep Chrome signed in. Sidekick manages its own inactive LinkedIn tab; do not reuse that tab for manual messaging during a scan.
+5. Keep Chrome signed in. Sidekick manages separate inactive discovery and reader tabs; do not reuse these tabs for manual messaging during a scan.
 
 The extension advances when a conversation is captured instead of waiting a minute per contact. A 30-second alarm handles reconnects and stalled pages. Offline network failures back off while local captures continue. LinkedIn DOM changes, inbox pagination, background-tab throttling, login checkpoints and unreadable sender identity can limit coverage; the extension reports incomplete checks rather than declaring success. Only exposed message history is captured incrementally; the original full-history scraper remains available.
 
@@ -50,3 +50,14 @@ Conversation data and pairing tokens are kept under ignored `data/`; browser obs
 ### Beta handoff
 
 The latest dashboard, follow-up, extension and duplicate-name fixes have **not been runtime-tested**, at the user's request. Earlier tests predate these revisions and are not evidence of this beta's behavior. No real outreach was sent during implementation. Restart the app and reload the extension before manual beta testing.
+
+
+## Sidekick 2.0 and workspace redesign
+
+Sidekick now uses explicit, persisted discovery/capture jobs instead of deciding its operation from the URL. LinkedIn may redirect the inbox into a selected thread; discovery still reads the conversation sidebar in that state. A separate reader tab handles queued conversations. Each job has an identifier, expected thread, deadline and one capture retry. Old callbacks are ignored, failed threads cool down for 15 minutes, and an unchanged URL is not repeatedly reloaded to wake the collector. Browser startup and service-worker wakeups resume acknowledged progress.
+
+The popup shows the active job, queue, error history, manual Sync now, Show tab and diagnostics export. Dashboard can queue Scan inbox and Pause commands for the paired extension; these take effect after it syncs. Offline commands expire after one hour. Failed AI summaries have a retry cooldown and bounded batches.
+
+All existing screens use the same restrained typography, compact controls, neutral surfaces and sidebar. Run activity can be opened from the toolbar and opens when outreach starts. Follow-ups uses a shared list/detail surface. Searches and contact input fields cannot accidentally submit an outreach run by pressing Enter.
+
+Update by restarting the app, refreshing its page and reloading the unpacked extension (version 2.0.0). Existing local contacts and pending observations are retained. This revision was edited and inspected as source only: **no automated, browser or live LinkedIn tests were run**, as requested. Live selector compatibility and capture coverage remain for user beta testing.
