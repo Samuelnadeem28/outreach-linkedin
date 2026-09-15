@@ -123,10 +123,9 @@ Respond ONLY with JSON: {{"state":"new|no_reply|replied","reason":"one short sen
 def _names_match_simple(expected, found):
     if not expected or not found:
         return False
-    exp, fnd = expected.lower().strip(), found.lower().strip()
-    if exp in fnd or fnd in exp:
-        return True
-    return exp.split()[0] in fnd.split()
+    exp = re.findall(r"\w+", expected.casefold())
+    fnd = re.findall(r"\w+", found.casefold())
+    return bool(exp) and exp == fnd
 
 
 # Behavior intervals (how often, in number of messages sent)
@@ -883,14 +882,7 @@ def start():
                     return None
 
                 def names_match(expected, found):
-                    if not found:
-                        return False
-                    exp = expected.lower().strip()
-                    fnd = found.lower().strip()
-                    if exp in fnd or fnd in exp:
-                        return True
-                    # match on the first-name token
-                    return exp.split()[0] in fnd.split()
+                    return _names_match_simple(expected, found)
 
                 header_name = None
                 for _ in range(20):  # up to ~20s for the thread header to render
@@ -1088,6 +1080,8 @@ def start():
                         return False
 
                     for attempt in range(3):
+                        if stop_event.is_set() or skip_event.is_set():
+                            return 'skipped'
                         try:
                             # DOUBLE-SEND GUARD: if a previous attempt actually landed
                             # (verification merely lagged), never paste/send again.
@@ -1114,6 +1108,7 @@ def start():
                             aborted = False
                             while waited < review_wait:
                                 if stop_event.is_set():
+                                    aborted = True
                                     break
                                 if skip_event.is_set():
                                     aborted = True
@@ -1122,7 +1117,7 @@ def start():
                                     time.sleep(0.5)
                                 time.sleep(0.5)
                                 waited += 0.5
-                            if aborted:
+                            if aborted or stop_event.is_set() or skip_event.is_set():
                                 skip_event.clear()
                                 log_queue.put(f"[SKIP] Aborted send to {name} by user.")
                                 try:
@@ -1145,6 +1140,12 @@ def start():
                                         break
                                 except Exception:
                                     pass
+                            while pause_event.is_set() and not stop_event.is_set():
+                                time.sleep(0.1)
+                            if stop_event.is_set() or skip_event.is_set():
+                                box.send_keys(Keys.CONTROL, 'a')
+                                box.send_keys(Keys.DELETE)
+                                return 'skipped'
                             if send_btn:
                                 send_btn.click()
                             else:
@@ -1307,8 +1308,11 @@ def reset():
     global automation_thread, pause_event, stop_event
     stop_event.set()
     pause_event.clear()
+    if automation_thread and automation_thread.is_alive():
+        return jsonify({"status": "stopping", "message": "Wait for the worker to stop before resetting."}), 409
     skip_event.clear()
-    log_queue.queue.clear()
+    with log_queue.mutex:
+        log_queue.queue.clear()
     automation_thread = None
     stop_event.clear()
     log_queue.put("[RESET] Automation reset. Ready to start from beginning.")
