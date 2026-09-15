@@ -1,9 +1,9 @@
 const $=id=>document.getElementById(id);
-async function render(initial=false){const s=await chrome.storage.local.get({token:'',ownName:'',status:'Paused',syncStatus:'',outbox:[],contacts:{},checked:{},last_error:'',job:null,queue:[],failures:{},events:[]});
+async function render(initial=false){const s=await chrome.storage.local.get({token:'',ownName:'',status:'Paused',syncStatus:'',outbox:[],contacts:{},checked:{},last_error:'',syncError:'',job:null,queue:[],failures:{},events:[]});
   if(initial){$('token').value=s.token;$('ownName').value=s.ownName;}
   $('currentJob').textContent=s.job?`${s.job.kind==='discover'?'Inbox discovery':s.job.name||'Reading conversation'} · attempt ${s.job.attempt+1} · ${s.queue.length} queued`:'No active job';
   $('eventLog').replaceChildren();for(const item of s.events.slice(0,8)){const row=document.createElement('p');row.className=item.level==='error'?'event error':'event';row.textContent=new Date(item.at).toLocaleTimeString()+'  '+item.text;$('eventLog').append(row);}
-  $('status').textContent=s.status+' · '+s.syncStatus;$('error').textContent=s.last_error;
+  $('status').textContent=s.status+' · '+s.syncStatus;$('error').textContent=[s.last_error,s.syncError].filter(Boolean).join(' · ');
   $('counts').replaceChildren();for(const [label,value] of [['Found',Object.keys(s.contacts).length],['Captured',Object.keys(s.checked).length],['Pending',s.outbox.length]]){const cell=document.createElement('span');cell.textContent=label;const number=document.createElement('strong');number.textContent=value;cell.append(number);$('counts').append(cell);}
   const select=$('contacts'),previous=select.value;select.replaceChildren();for(const c of Object.values(s.contacts)){const option=document.createElement('option');option.value=c.url;option.textContent=c.name||'Unnamed conversation';select.append(option);}if(s.contacts[previous])select.value=previous;select.onchange=()=>{$('contactName').value=s.contacts[select.value]?.name||'';};if(initial||document.activeElement!==$('contactName'))select.onchange();
 }

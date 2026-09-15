@@ -52,7 +52,7 @@ def update(url, values, observation=False):
             # Incremental snapshots supplement history instead of erasing older messages.
             merged = {}
             for m in c.get('messages', []) + incoming_messages:
-                key = (m.get('id') or '', m.get('sender', ''), m.get('text', ''), m.get('date', ''))
+                key = ('id', m['id']) if m.get('id') else ('body', m.get('sender', ''), m.get('text', ''), m.get('date', ''))
                 merged[key] = m
             messages = list(merged.values())
             digest = hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()

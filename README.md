@@ -61,3 +61,12 @@ The popup shows the active job, queue, error history, manual Sync now, Show tab 
 All existing screens use the same restrained typography, compact controls, neutral surfaces and sidebar. Run activity can be opened from the toolbar and opens when outreach starts. Follow-ups uses a shared list/detail surface. Searches and contact input fields cannot accidentally submit an outreach run by pressing Enter.
 
 Update by restarting the app, refreshing its page and reloading the unpacked extension (version 2.0.0). Existing local contacts and pending observations are retained. This revision was edited and inspected as source only: **no automated, browser or live LinkedIn tests were run**, as requested. Live selector compatibility and capture coverage remain for user beta testing.
+
+
+### Sidekick 2.1: clickable inbox rows
+
+LinkedIn's current inbox can render a conversation as a `div.msg-conversation-listitem__link`, with no `href`. Discovery now recognizes those containers, clicks each row, waits for its active state and matching profile-card name, and captures the selected message list before scrolling onward. Each successful capture is saved immediately; it does not wait for discovery to finish. Unchanged rows are cached between passes; Scan inbox requests a fresh pass.
+
+Capture reads the profile card within `ul.msg-s-message-list-content`, extracts only actual message DIVs and their body paragraphs, and deduplicates by `data-event-urn`. It uses the supplied message-owner and author identities as an additional outbound-direction signal. If LinkedIn switches conversations without updating the address, the profile URL is used rather than assigning messages to the previous thread URL.
+
+Version 2.1 reloads only its already-managed tabs once on update to load the new collector. The popup distinguishes connection errors from capture errors and reports HTTP/pairing failures instead of labeling every failure as app offline. Capture continues into local storage when the app is unavailable. No runtime or live tests were run for this revision, per the standing instruction.
