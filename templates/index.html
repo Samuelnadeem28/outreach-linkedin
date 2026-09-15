@@ -219,6 +219,8 @@
       <button type="button" class="nav-item" data-view="controls" data-title="AI, Timing &amp; Safety"><span data-ico="sliders"></span> Controls</button>
       <button type="button" class="nav-item" data-view="leads" data-title="Leads · Detailed Status"><span data-ico="users"></span> Leads <span class="tag" id="navLeads">0</span></button>
       <button type="button" class="nav-item" data-view="scraper" data-title="Conversation Scraper"><span data-ico="radar"></span> Scraper <span class="tag" id="navScrape">0</span></button>
+      <button type="button" class="nav-item" data-view="dashboard" data-title="Dashboard"><span data-ico="radar"></span> Dashboard</button>
+      <button type="button" class="nav-item" data-view="followups" data-title="Follow-ups"><span data-ico="message"></span> Follow-ups</button>
     </nav>
     <div class="side-foot">
       <div class="statusline" id="statusline"><span class="sd"></span> <span id="stateDisplay">Idle</span> <span class="cd">Next <span id="countdown2">-</span>s</span></div>
@@ -319,7 +321,7 @@
       </div>
     </section>
 
-    <section class="view" id="view-leads">
+    <section class="view" id="view-leads"><button type="button" id="retryFailed" class="sk-button" style="margin-bottom:16px">Prepare failed rows for retry</button>
       <div class="card">
         <div class="card-h"><span class="ic" data-ico="users"></span><div><h3>Leads · Detailed Status</h3><p>Every lead, its state, attempts, and the AI's reasoning.</p></div></div>
         <div class="filters" id="leadFilters">
@@ -369,6 +371,18 @@
       </div>
       <div id="scrapeResults"></div>
       <div id="scrapeSheet" style="display:none;"></div>
+    </section>
+    <section class="view workspace-view" id="view-dashboard">
+      <div class="workspace-heading"><div><span class="eyebrow">YOUR WORKSPACE</span><h2>A clear next move.</h2><p>Your outreach, conversations and follow-ups in one place.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
+      <div class="metric-grid" id="memoryStats"></div>
+      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Next up</h3><span class="subtle">Your priorities</span></div><div id="nextActions"></div></article><article class="card"><div class="section-heading"><h3>Sidekick connection</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><div id="monitorMetrics" class="monitor-metrics"></div><p class="hint" id="monitorHelp"></p><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
+      <article class="card"><div class="section-heading"><h3>Recent activity</h3><button type="button" class="sk-button" id="refreshMemory">Refresh</button></div><div id="recentActivity"></div></article>
+    </section>
+    <section class="view workspace-view" id="view-followups">
+      <div class="workspace-heading"><div><span class="eyebrow">KEEP THE CONVERSATION GOING</span><h2>Follow-ups</h2><p>See what happened. Decide what comes next.</p></div><button type="button" id="dueBatch" class="sk-button primary">Prepare due batch</button></div>
+      <div class="followup-toolbar"><label class="search-field"><span>Search</span><input id="memorySearch" placeholder="Name, summary or next step"></label><select id="memoryFilter" aria-label="Filter conversations"><option value="all">All conversations</option><option value="due">Due now</option><option value="no_reply">Awaiting reply</option><option value="replied">Replied</option><option value="needs_check">Needs a check</option><option value="dnc">Do not contact</option></select><button type="button" class="sk-button" id="copyTargets">Use Outreach targets</button><a class="sk-button" href="/api/memory/export">Export</a></div>
+      <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details>
+      <p id="memoryError" role="status" class="feedback"></p><div class="conversation-layout"><div id="memoryContacts" class="conversation-list"></div><article id="contactDetail" class="contact-detail card"><div class="empty-state"><h3>Select a conversation</h3><p>Its history, summary and next step will appear here.</p></div></article></div>
     </section>
   </main>
 
@@ -489,19 +503,20 @@
   function updateCountdown(s){countdown=s;setCd(s);if(cdI)clearInterval(cdI);cdI=setInterval(()=>{countdown--;setCd(countdown>0?countdown:0);if(countdown<=0)clearInterval(cdI);},1000);}
   function setStat(id,v){const el=$(id);if(el.textContent!==String(v)){el.textContent=v;el.classList.remove('bump');void el.offsetWidth;el.classList.add('bump');}}
 
+  function esc(s){return String(s||" ").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   function badge(st){const m={pass:['b-pass','check','Sent'],reply:['b-reply','reply','Replied'],fail:['b-fail','x','Failed'],skip:['b-skip','ban','Skipped']};
     const b=m[st]||['b-pend','','Pending'];return `<span class="badge2 ${b[0]}">${b[1]?ico(b[1]):''} ${b[2]}</span>`;}
   function renderLeads(){const body=$('leadsBody'),ents=Object.entries(dmLeads);
     const rows=ents.filter(([n,i])=>{const st=i.status||'pending';return leadFilter==='all'||st===leadFilter;});
     if(!rows.length){body.innerHTML='<tr><td colspan="6"><div class="empty">Nothing here yet.</div></td></tr>';return;}
-    body.innerHTML=rows.map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${name}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${(i.lastMsg||'').replace(/</g,'&lt;')}</td><td>${i.url?`<a href="${i.url}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');}
+    body.innerHTML=rows.map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${esc(i.name||name)}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${(i.lastMsg||'').replace(/</g,'&lt;')}</td><td>${i.url?`<a href="${esc(i.url)}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');}
 
   function updateTable(){const box=$('statusTable'),ents=Object.entries(dmLeads);let sent=0,fail=0,pend=0,skip=0,reply=0;
     if(!ents.length){box.innerHTML='<div class="empty">No leads yet.</div>';}
     else{box.innerHTML='';for(const [name,inf] of ents){let cls='d-pend',lab='Pending';
       if(inf.status==='pass'){cls='d-pass';lab='Sent';sent++;}else if(inf.status==='reply'){cls='d-reply';lab='Replied';reply++;}
       else if(inf.status==='fail'){cls='d-fail';lab='Failed';fail++;}else if(inf.status==='skip'){cls='d-skip';lab='Skipped';skip++;}else pend++;
-      box.innerHTML+=`<div class="stitem"><span class="dotb ${cls}"></span><span class="nm">${name}</span><span class="sl2">${lab}</span></div>`;}}
+      box.innerHTML+=`<div class="stitem"><span class="dotb ${cls}"></span><span class="nm">${esc(inf.name||name)}</span><span class="sl2">${lab}</span></div>`;}}
     setStat('sentCount',sent);setStat('replyCount',reply);setStat('skipCount',skip);setStat('failCount',fail);setStat('pendingCount',pend);
     $('fAll').textContent=ents.length;$('fPass').textContent=sent;$('fReply').textContent=reply;$('fSkip').textContent=skip;$('fFail').textContent=fail;$('fPend').textContent=pend;$('navLeads').textContent=ents.length;
     const total=ents.length,done=sent+fail+skip+reply,pct=total?done/total:0;
@@ -514,11 +529,12 @@
     else if(s==='paused'){pb.style.display='none';rb.style.display='';sb.disabled=true;sd.textContent='Paused';}
     else{pb.style.display='';rb.style.display='none';sb.disabled=false;sd.textContent='Idle';if(cdI)clearInterval(cdI);countdown=0;setCd('-');}}
 
+  $('retryFailed').onclick=()=>{const failed=Object.values(dmLeads).filter(row=>row.status==='fail');if(!failed.length){alert('No failed rows to retry. Replied and protected contacts are excluded.');return;}$('names').value=failed.map(row=>row.name).join('\n');$('urls').value=failed.map(row=>row.url).join('\n');window.followupBatch=false;document.querySelector('[data-view="setup"]').click();alert(`${failed.length} failed rows prepared. Press Start to retry.`);};
   $('startBtn').onclick=()=>$('dmForm').requestSubmit();
   $('pauseBtn').onclick=async()=>{await fetch('/pause',{method:'POST'});setBotState('paused');};
   $('resumeBtn').onclick=async()=>{await fetch('/resume',{method:'POST'});setBotState('running');};
   $('stopBtn').onclick=async()=>{await fetch('/stop',{method:'POST'});setBotState('idle');};
-  $('resetBtn').onclick=async()=>{await fetch('/reset',{method:'POST'});setBotState('idle');dmLeads={};logHist=[];updateTable();$('log').innerHTML='';};
+  $('resetBtn').onclick=async()=>{const response=await fetch('/reset',{method:'POST'});if(!response.ok){const j=await response.json();alert(j.message);return;}setBotState('idle');dmLeads={};logHist=[];updateTable();$('log').innerHTML='';};
   async function abortCurrent(){await fetch('/skip',{method:'POST'});const b=$('skipBtn');b.style.transform='scale(.85)';setTimeout(()=>b.style.transform='',180);}
   $('skipBtn').onclick=abortCurrent;
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();abortCurrent();}});
@@ -542,10 +558,11 @@
       if(l.includes('[WARN]')||l.includes('paused'))return `<span style="color:#e0c05a;">${t}</span>`;
       return `<span style="color:#8fa2d8;">${t}</span>`;});
     const pre=$('log');pre.innerHTML=col.join('');pre.scrollTop=pre.scrollHeight;
-    logs.forEach(log=>{if(isTech(log))return;applyStatus(log);const wm=log.match(/Waiting (\d+) seconds/);if(wm)lastWait=parseInt(wm[1]);
+    logs.forEach(log=>{if(isTech(log))return;const wm=log.match(/Waiting (\d+) seconds/);if(wm)lastWait=parseInt(wm[1]);
       if(log.includes('[PAUSED]'))setBotState('paused');if(log.includes('[RESUMED]'))setBotState('running');
       if(log.includes('[INFO] Automation started.'))setBotState('running');
       if(log.includes('[DONE]')||log.includes('[STOPPED]')||log.includes('[STOP]'))setBotState('idle');});
+    try{const snapshot=await(await fetch('/run_status')).json();if(Object.keys(snapshot.rows||{}).length){dmLeads={};for(const [key,row] of Object.entries(snapshot.rows)){dmLeads[key]={...row,status:({sent:'pass',failed:'fail',reply:'reply',skip:'skip'})[row.status]||'pending',lastMsg:row.last_msg};}}}catch(e){}
     updateTable();if(lastWait!==null&&botState!=='idle')updateCountdown(lastWait);}
   setInterval(fetchLogs,2000);fetchLogs();
 
@@ -559,7 +576,6 @@
   const SHEET_COLS=['Name','Msgs','State','Follow-up','Channel','Phone','Summary','Key facts','Suggested action','Scraped','URL','Conversation'];
   function convText(r){return (r.messages||[]).map(m=>{const lead=isLead(r.name,m.sender);return (lead?(r.name||'Lead'):'Me')+': '+(m.text||'');}).join('\n');}
   function sheetRow(r){const n=r.note||{};return [r.name||'Unknown',r.count,(n.state||'').replace(/_/g,' '),(n.followup||''),(n.channel||''),(n.phone||''),(n.summary||''),(n.key_facts||''),(n.suggested_action||''),(r.scraped_at||'').replace('T',' '),r.url||'',convText(r)];}
-  function esc(s){return String(s==null?'':s).replace(/</g,'&lt;');}
   function renderSheet(results){const rows=results.map(sheetRow);
     const head='<tr>'+SHEET_COLS.map(c=>`<th>${c}</th>`).join('')+'</tr>';
     const cell=(c,i)=>{const col=SHEET_COLS[i];
@@ -633,7 +649,7 @@
     if(!urls.length){alert('Add at least one conversation URL.');return;}
     if(!$('li_at').value.trim()){alert('Paste your li_at cookie in Setup first.');return;}
     loadBaseline();$('scrapeBtn').disabled=true;$('scrapeProg').textContent='Starting...';
-    const data={li_at:$('li_at').value,names:$('scrape_names').value,urls:$('scrape_urls').value,ai_notes:$('scrape_ai').checked};
+    const data={followup_only:!!window.followupBatch,li_at:$('li_at').value,names:$('scrape_names').value,urls:$('scrape_urls').value,ai_notes:$('scrape_ai').checked};
     const j=await(await fetch('/scrape',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
     if(j.status==='error'){alert(j.message);$('scrapeBtn').disabled=false;return;}
     if(scrapePoll)clearInterval(scrapePoll);scrapePoll=setInterval(pollScrape,2500);pollScrape();};
@@ -650,17 +666,19 @@
     const urls=$('urls').value.split('\n').map(s=>s.trim()).filter(Boolean);
     if(names.length!==urls.length){alert(`Names (${names.length}) and URLs (${urls.length}) count mismatch.`);return;}
     const openers=collect($('openerSlots')),followups=collect($('followupSlots'));
-    if(!openers.length){alert('Add at least one Opener message.');return;}
-    dmLeads={};names.forEach((n,i)=>dmLeads[n]={status:'pending',attempts:1,lastMsg:'',url:urls[i]||''});updateTable();setBotState('running');
-    const data={li_at:$('li_at').value,names:$('names').value,urls:$('urls').value,openers,followups,
+    if(!openers.length&&!window.followupBatch){alert('Add at least one Opener message.');return;}
+    if(window.followupBatch&&!followups.length){alert('Add at least one follow-up message.');return;}
+    dmLeads={};names.forEach((n,i)=>dmLeads[String(i)]={name:n,status:'pending',attempts:0,lastMsg:'Waiting for this row',url:urls[i]||''});updateTable();setBotState('running');
+    const data={followup_only:!!window.followupBatch,li_at:$('li_at').value,names:$('names').value,urls:$('urls').value,openers,followups,
       prev_openers:$('prev_openers').value,prev_followups:$('prev_followups').value,
       min_wait:$('min_wait').value,max_wait:$('max_wait').value,pre_send_wait:$('pre_send_wait').value,
       sequence_mode:seqToggle.checked,seq_gap_min:$('seq_gap_min').value,seq_gap_max:$('seq_gap_max').value,
       ai_check:$('ai_check').checked,daily_cap:$('daily_cap').value,active_start:$('active_start').value,active_end:$('active_end').value,
       random_mouse:$('random_mouse').checked,scroll_feed:$('scroll_feed').checked,visit_sections:$('visit_sections').checked,session_refresh:$('session_refresh').checked};
     const j=await(await fetch('/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
-    if(j.status==='error'){alert(j.message);setBotState('idle');return;}
+    if(j.status!=='started'){alert(j.message||j.status);setBotState('idle');return;}
     setTimeout(fetchLogs,1000);};
 </script>
+<script src="/static/memory.js"></script>
 </body>
 </html>

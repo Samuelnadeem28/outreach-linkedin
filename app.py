@@ -125,7 +125,7 @@ def _names_match_simple(expected, found):
         return False
     exp = re.findall(r"\w+", expected.casefold())
     fnd = re.findall(r"\w+", found.casefold())
-    return bool(exp) and exp == fnd
+    return bool(exp) and len(exp) <= len(fnd) and exp == fnd[:len(exp)]
 
 
 # Behavior intervals (how often, in number of messages sent)
@@ -335,7 +335,7 @@ def _read_header_name(driver):
             for el in driver.find_elements(By.XPATH, xp):
                 if el.is_displayed():
                     t = el.text.strip()
-                    if t and t.lower() not in _GENERIC_LABELS:
+                    if t and t.lower() not in _GENERIC_LABELS and not any(x in t.casefold() for x in ("messaging overlay", "press enter", "list of conversations")):
                         return t
         except Exception:
             pass
@@ -540,6 +540,8 @@ def run_scrape(li_at, leads, do_notes):
             except Exception as e:
                 res["error"] = str(e)
                 log_queue.put(f"[FAIL] Scrape {res['name']}: {e}")
+            if not res.get("error"):
+                memory.observe(url, res["name"], res.get("messages", []))
             scrape_results.append(res)
             scrape_status["done"] += 1
             time.sleep(random.uniform(2, 4))
@@ -557,7 +559,10 @@ def run_scrape(li_at, leads, do_notes):
         scrape_status["running"] = False
 
 
+import memory
+
 app = Flask(__name__)
+memory.attach(app, ai_lead_notes)
 
 
 @app.route("/")
@@ -613,8 +618,24 @@ def start():
         return jsonify({"status": "error", "message": "No data provided"})
 
     li_at = data.get("li_at")
-    names = [n.strip() for n in data.get("names", "").split("\n") if n.strip()]
-    urls = [u.strip() for u in data.get("urls", "").split("\n") if u.strip()]
+    name_rows = data.get("names", "").strip("\r\n").splitlines()
+    url_rows = data.get("urls", "").strip("\r\n").splitlines()
+    if len(name_rows) != len(url_rows) or any(bool(n.strip()) != bool(u.strip()) for n, u in zip(name_rows, url_rows)):
+        return jsonify(status="error", message="Names and URLs must align row by row. A blank name or URL must not shift the other column."), 400
+    names = [n.strip() for n, u in zip(name_rows, url_rows) if u.strip()]
+    urls = [u.strip() for n, u in zip(name_rows, url_rows) if u.strip()]
+
+    if not names or len(names) != len(urls) or not all(memory.valid_url(u) for u in urls):
+        return jsonify(status="error", message="Provide matching names and valid LinkedIn URLs."), 400
+    try:
+        for low, high in (("min_wait", "max_wait"), ("seq_gap_min", "seq_gap_max")):
+            a, b = int(data.get(low, 0)), int(data.get(high, 180))
+            if a < 0 or b < a:
+                raise ValueError()
+        if int(data.get("pre_send_wait", 10)) < 0 or int(data.get("daily_cap", 0) or 0) < 0:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return jsonify(status="error", message="Timing values must be nonnegative and maximum must not be below minimum."), 400
 
     # Message SLOTS. Each slot is a list of one or more bubbles (a drip).
     # OPENERS -> sent to people never contacted.
@@ -629,7 +650,9 @@ def start():
 
     opener_groups = _parse_groups(data.get("openers") or data.get("groups"))
     followup_groups = _parse_groups(data.get("followups"))
-    if not opener_groups:  # backward-compat fallback to the old msg1/2/3 fields
+    if data.get("followup_only") and not followup_groups:
+        return jsonify(status="error", message="Configure a follow-up message before starting this batch."), 400
+    if not opener_groups and not data.get("followup_only"):  # backward-compat fallback to the old msg1/2/3 fields
         fallback = [m.strip() for m in [
             data.get("msg1", ""), data.get("msg2", ""), data.get("msg3", "")
         ] if m and m.strip()]
@@ -674,10 +697,14 @@ def start():
             "status": "error",
             "message": f"Names ({len(names)}) and URLs ({len(urls)}) count mismatch. Each name must align with one URL."
         })
-    if not opener_groups:
+    if data.get("followup_only") and not followup_groups:
+        return jsonify(status="error", message="Configure a follow-up message before starting this batch."), 400
+    if not opener_groups and not data.get("followup_only"):
         return jsonify({"status": "error", "message": "Provide at least one opener message."})
 
     leads = list(zip(names, urls))
+    for n, u in leads:
+        memory.remember(u, n)
 
     pause_event.clear()
     stop_event.clear()
@@ -685,7 +712,7 @@ def start():
 
     def run_automation():
         global dm_status_dict
-        dm_status_dict = {}
+        dm_status_dict = {str(i): {"name": n, "url": u, "status": "pending", "attempts": 0, "last_msg": "Waiting for this row"} for i, (n, u) in enumerate(leads)}
         driver = None
         try:
             log_queue.put("[INFO] Automation started.")
@@ -749,7 +776,8 @@ def start():
                     return active_start <= h < active_end
                 return h >= active_start or h < active_end   # window crosses midnight
 
-            for name, url in leads:
+            for lead_index, (name, url) in enumerate(leads):
+                lead_key = str(lead_index)
                 if stop_event.is_set():
                     log_queue.put("[INFO] [STOPPED] Automation stopped.")
                     break
@@ -807,7 +835,7 @@ def start():
 
                 first_name = name.split()[0] if name.split() else name
                 log_queue.put(f"[ACTION] Starting DM to: {name}")
-                dm_status_dict[name] = {"status": "pending", "attempts": 1, "last_msg": ""}
+                dm_status_dict[lead_key].update(status="pending", attempts=1, last_msg="Opening conversation")
 
                 # 1. Open the compose URL
                 try:
@@ -817,15 +845,15 @@ def start():
                     dismiss_overlays(driver)
                 except Exception as e:
                     log_queue.put(f"[FAIL] Could not open compose URL for {name}: {e}")
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = "Could not open compose URL"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = "Could not open compose URL"
                     continue
 
                 # Cookie expired mid-run? Stop safely instead of failing on every lead.
                 if logged_out(driver):
                     log_queue.put("[ERROR] Session logged out (li_at expired). Stopping to protect the account.")
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = "Session expired"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = "Session expired"
                     break
 
                 if random_mouse:
@@ -875,7 +903,7 @@ def start():
                             for el in driver.find_elements(By.XPATH, xp):
                                 if el.is_displayed():
                                     txt = el.text.strip()
-                                    if txt and txt.lower() not in GENERIC_LABELS:
+                                    if txt and txt.lower() not in GENERIC_LABELS and not any(x in txt.casefold() for x in ("messaging overlay", "press enter", "list of conversations")):
                                         return txt
                         except Exception:
                             pass
@@ -889,10 +917,20 @@ def start():
                     if stop_event.is_set():
                         break
                     header_name = get_conversation_header_name()
-                    if header_name:
+                    if header_name and names_match(name, header_name):
                         break
                     time.sleep(1)
 
+                if not header_name and not stop_event.is_set():
+                    log_queue.put(f"[RETRY] Recipient header not ready for {name}; reopening the conversation once.")
+                    driver.get(url)
+                    for _ in range(12):
+                        if stop_event.is_set():
+                            break
+                        header_name = get_conversation_header_name()
+                        if header_name and names_match(name, header_name):
+                            break
+                        time.sleep(1)
                 if header_name:
                     log_queue.put(f"[INFO] Chat header read as: '{header_name}'.")
 
@@ -956,7 +994,7 @@ def start():
                         )
                         return driver.execute_script(js) or []
                     except Exception:
-                        return []
+                        return None
 
                 def conversation_seen():
                     try:
@@ -968,18 +1006,32 @@ def start():
                 name_confirmed = bool(header_name) and names_match(name, header_name)
                 if header_name and not name_confirmed:
                     log_queue.put(f"[FAIL] NAME MISMATCH for '{name}': chat opened to '{header_name}'. Skipping to avoid messaging the wrong person.")
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = f"Name mismatch: expected '{name}', chat shows '{header_name}'"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = f"Name mismatch: expected '{name}', chat shows '{header_name}'"
                     continue
                 if not name_confirmed:
                     log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}'). Skipping (not sending to be safe).")
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}')"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}')"
                     continue
                 log_queue.put(f"[VERIFY] Recipient confirmed: '{header_name}' matches '{name}'.")
 
                 # --- Classify the conversation state: new / no_reply / replied ---
                 transcript = get_transcript()
+                if transcript is None:
+                    log_queue.put(f"[FAIL] Could not read {name}'s conversation; skipping.")
+                    dm_status_dict[lead_key].update(status="failed", last_msg="Conversation did not load; retry this row")
+                    continue
+                try:
+                    active_profile_url = driver.execute_script("return document.querySelector('.msg-thread__top-controls a[href*=\"/in/\"], .msg-s-profile-card a[href*=\"/in/\"], .msg-overlay-bubble-header__details a[href*=\"/in/\"]')?.href || null")
+                except Exception:
+                    active_profile_url = None
+                memory.observe(url, header_name or name, transcript, active_profile_url)
+                if memory.blocked(url):
+                    log_queue.put(f"[SKIP] {name}: reply, opt-out or uncertain conversation in local memory.")
+                    dm_status_dict[lead_key]["status"] = "skip"
+                    dm_status_dict[lead_key]["last_msg"] = "Local memory: replied, opted out, or uncertain sender identity"
+                    continue
 
                 def heuristic_state():
                     lead_msgs = [m for m in transcript if _names_match_simple(name, m.get("sender", ""))]
@@ -1008,16 +1060,21 @@ def start():
                 # new      -> send the OPENER.
                 if state == "replied":
                     log_queue.put(f"[REPLY] {name} already replied — leaving it alone.")
-                    dm_status_dict[name]["status"] = "reply"
-                    dm_status_dict[name]["last_msg"] = f"Replied — left alone: {reason}"
+                    dm_status_dict[lead_key]["status"] = "reply"
+                    dm_status_dict[lead_key]["last_msg"] = f"Replied — left alone: {reason}"
                     sent_count += 1
+                    continue
+
+                if data.get("followup_only") and state != "no_reply":
+                    log_queue.put(f"[SKIP] {name}: not an unanswered outreach conversation.")
+                    dm_status_dict[lead_key].update(status="skip", last_msg="Follow-up batch: no unanswered outreach found")
                     continue
 
                 if state == "no_reply":
                     if not followup_groups:
                         log_queue.put(f"[INFO] {name}: messaged before, no reply — no follow-up configured, skipping.")
-                        dm_status_dict[name]["status"] = "skip"
-                        dm_status_dict[name]["last_msg"] = "No reply, but no follow-up message set"
+                        dm_status_dict[lead_key]["status"] = "skip"
+                        dm_status_dict[lead_key]["last_msg"] = "No reply, but no follow-up message set"
                         sent_count += 1
                         continue
                     chosen_group = random.choice(followup_groups)
@@ -1032,8 +1089,8 @@ def start():
                 # Message-level double-send guard: never resend a bubble already in the thread.
                 if already_in_thread(personalized_out):
                     log_queue.put(f"[INFO] This {kind} is already in {name}'s thread — skipping (no duplicate).")
-                    dm_status_dict[name]["status"] = "sent"
-                    dm_status_dict[name]["last_msg"] = f"This {kind} already sent"
+                    dm_status_dict[lead_key]["status"] = "sent"
+                    dm_status_dict[lead_key]["last_msg"] = f"This {kind} already sent"
                     sent_count += 1
                     continue
 
@@ -1053,8 +1110,8 @@ def start():
                 msg_box = find_msg_box()
                 if not msg_box:
                     log_queue.put(f"[FAIL] Message box not found for {name}. Skipping.")
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = "Message box not found"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = "Message box not found"
                     continue
 
                 def send_one_message(text, review_seconds):
@@ -1146,6 +1203,19 @@ def start():
                                 box.send_keys(Keys.CONTROL, 'a')
                                 box.send_keys(Keys.DELETE)
                                 return 'skipped'
+                            fresh_transcript = get_transcript()
+                            if fresh_transcript is None:
+                                return 'skipped'
+                            memory.observe(url, header_name or name, fresh_transcript)
+                            if memory.blocked(url):
+                                box.send_keys(Keys.CONTROL, 'a')
+                                box.send_keys(Keys.DELETE)
+                                dm_status_dict[lead_key]['last_msg'] = 'New reply, opt-out or uncertain sender detected immediately before Send'
+                                return 'protected'
+                            if stop_event.is_set() or skip_event.is_set():
+                                box.send_keys(Keys.CONTROL, 'a')
+                                box.send_keys(Keys.DELETE)
+                                return 'skipped'
                             if send_btn:
                                 send_btn.click()
                             else:
@@ -1160,16 +1230,17 @@ def start():
                                 time.sleep(0.5)
 
                             if confirmed:
+                                memory.mark_sent(url)
                                 log_queue.put(f"[VERIFY] Message confirmed sent to {name}")
                                 return 'sent'
                             else:
                                 log_queue.put(f"[WARN] Message NOT confirmed in thread for {name} (attempt {attempt+1}), retrying.")
-                                dm_status_dict[name]["attempts"] += 1
+                                dm_status_dict[lead_key]["attempts"] += 1
                                 time.sleep(1)
                         except Exception as e:
                             log_queue.put(f"[FAIL] Could not send to {name} (attempt {attempt+1}): {e}")
-                            dm_status_dict[name]["attempts"] += 1
-                            dm_status_dict[name]["last_msg"] = str(e)
+                            dm_status_dict[lead_key]["attempts"] += 1
+                            dm_status_dict[lead_key]["last_msg"] = str(e)
                             time.sleep(1)
                     return 'failed'
 
@@ -1186,10 +1257,11 @@ def start():
                     # Review window only before the very first message.
                     result = send_one_message(text, pre_send_wait if i == 0 else 0)
 
-                    if result == 'skipped':
+                    if result in ('skipped', 'protected'):
                         user_skipped = True
-                        dm_status_dict[name]["status"] = "skip"
-                        dm_status_dict[name]["last_msg"] = "Aborted by user during review window."
+                        dm_status_dict[lead_key]["status"] = "skip"
+                        if result == "skipped":
+                            dm_status_dict[lead_key]["last_msg"] = "Stopped or skipped by user during review window."
                         break
                     if result == 'failed':
                         if i == 0:
@@ -1198,8 +1270,8 @@ def start():
                         log_queue.put(f"[WARN] Follow-up message {i+1}/{total_out} not sent to {name}.")
                     else:
                         sent_any = True
-                        dm_status_dict[name]["status"] = "sent"
-                        dm_status_dict[name]["last_msg"] = (
+                        dm_status_dict[lead_key]["status"] = "sent"
+                        dm_status_dict[lead_key]["last_msg"] = (
                             f"Sent message {i+1}/{total_out}" if total_out > 1 else "Message confirmed sent"
                         )
 
@@ -1223,8 +1295,8 @@ def start():
                             break
 
                 if failed_first:
-                    dm_status_dict[name]["status"] = "failed"
-                    dm_status_dict[name]["last_msg"] = "Message could not be confirmed as sent"
+                    dm_status_dict[lead_key]["status"] = "failed"
+                    dm_status_dict[lead_key]["last_msg"] = "Message could not be confirmed as sent"
                     log_queue.put(f"[FAIL] Message NOT sent to {name} after retries.")
 
                 sent_count += 1
@@ -1319,6 +1391,11 @@ def reset():
     return jsonify({"status": "reset"})
 
 
+@app.get("/run_status")
+def run_status():
+    return jsonify(rows=dm_status_dict, running=bool(automation_thread and automation_thread.is_alive()))
+
+
 @app.route("/logs")
 def logs():
     out = []
@@ -1374,7 +1451,7 @@ def download_status():
         cell.alignment = Alignment(horizontal="center", vertical="center")
     for name, info in dm_status_dict.items():
         ws.append([
-            name,
+            info.get("name", name),
             info.get("status", ""),
             info.get("attempts", 1),
             info.get("last_msg", "")
