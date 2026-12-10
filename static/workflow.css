@@ -24,3 +24,15 @@ body{background:var(--bg)}
 #relationshipPipeline strong{font-size:25px;line-height:1;font-variant-numeric:tabular-nums}
 #dashboardNotice{padding:12px 16px;background:#fff4de;border:1px solid #ead8ad;border-radius:8px;line-height:1.7;margin-bottom:18px}
 #dashboardNotice[hidden]{display:none}
+
+/* Live overview: each dashboard number is a shortcut into the matching Follow-ups filter. */
+.workspace-view .metric-grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.day-stat{appearance:none;background:transparent;border:0;border-right:1px solid #d7ddd1;text-align:left;font:inherit;color:inherit;padding:0 20px;display:flex;flex-direction:column;gap:6px}
+button.day-stat{cursor:pointer;border-radius:6px;transition:background 120ms ease}
+button.day-stat:hover{background:#f7f8f1}
+button.day-stat:focus-visible{outline:2px solid #6b8556;outline-offset:2px}
+.workspace-view .day-stat small{font-size:9.5px;line-height:1.5;color:#8b9380;font-weight:400;max-width:160px}
+.workspace-view .day-stat:first-child{padding-left:0}
+.workspace-view .day-stat:last-child{border-right:0}
+@media(max-width:760px){.workspace-view .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-view .day-stat{padding:0 12px}.workspace-view .day-stat:nth-child(even){border-right:0}}
+

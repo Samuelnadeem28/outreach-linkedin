@@ -128,7 +128,12 @@
   action('addCheckUrls',async()=>{const r=await api('/message-urls',{text:$('messageUrls').value,sent_date:$('messageUrlsDate').value});$('messageUrlsFeedback').textContent=`${r.queued} message links saved. Review older conversations manually.`;await refresh();});
   ['names','urls'].forEach(id=>$(id).addEventListener('input',()=>window.followupBatch=false));
   document.querySelectorAll('[data-view="dashboard"],[data-view="followups"]').forEach(b=>b.addEventListener('click',()=>refresh().catch(e=>$('memoryError').textContent=e.message)));
-  setInterval(()=>{if(!document.hidden&&!$('contactDetail').contains(document.activeElement))refresh().catch(()=>{});},15000);
+  // Live refresh that never fights the person using the page: pause while an
+  // input/textarea/select has focus, while a dialog is open, or when the tab is
+  // hidden. Refresh immediately when the tab becomes visible again.
+  const editing=()=>{const a=document.activeElement;return !!a&&(a.matches('input,textarea,select')||a.isContentEditable)&&!a.closest('dialog');};
+  setInterval(()=>{if(!document.hidden&&!editing()&&!document.querySelector('dialog[open]'))refresh().catch(()=>{});},8000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!editing())refresh().catch(()=>{});});
   document.addEventListener('workspace-changed',()=>refresh(true).catch(e=>$('memoryError').textContent=e.message));
   document.addEventListener('workspace-open',e=>{selected=e.detail;$('memorySearch').value='';$('memoryFilter').value='all';$('relationshipStage').value='';$('batchDate').value='';navigate('followups');renderList();renderDetail();});
   document.addEventListener('workspace-stage',e=>{$('relationshipStage').value=e.detail;$('memoryFilter').value='all';$('batchDate').value='';$('memorySearch').value='';navigate('followups');renderList();});

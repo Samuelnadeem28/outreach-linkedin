@@ -113,7 +113,12 @@ def _speaker_role(sender, lead_name="", header_name="", own_name="", direction_h
         return "me"
     if own_name:
         own_tokens = re.findall(r"\w+", own_name.casefold())
-        if own_tokens and (tokens == own_tokens or (len(own_tokens) <= len(tokens) and own_tokens == tokens[:len(own_tokens)]) or all(w in own_tokens for w in tokens)):
+        # Only a full own-name match identifies the account owner. A lead whose
+        # name happens to be a subset of the owner's name (e.g. a contact called
+        # "Samuel" while the owner is "Samuel Nadeem") used to be misread as
+        # "me" and then dropped from the header candidates, so the follow-up
+        # failed with "header read: nothing".
+        if own_tokens and (tokens == own_tokens or (len(tokens) > len(own_tokens) and tokens[:len(own_tokens)] == own_tokens)):
             return "me"
     for ref in (header_name, lead_name):
         if not ref:
@@ -1183,9 +1188,12 @@ def _start_batch():
                     continue
                 if not name_confirmed:
                     diag = sending_reader.diagnose(driver)
-                    log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}'). Skipping (not sending to be safe). [DIAG: {diag}]")
+                    own_hint = ''
+                    if own_name and (_recipient_names_match(expected_name, own_name) or _recipient_names_match(name, own_name)):
+                        own_hint = " The row name matches your logged-in account; check the link, it may be your own profile."
+                    log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}').{own_hint} Skipping (not sending to be safe). [DIAG: {diag}]")
                     dm_status_dict[lead_key]["status"] = "failed"
-                    dm_status_dict[lead_key]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}')"
+                    dm_status_dict[lead_key]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}'){own_hint}"
                     continue
                 log_queue.put(f"[VERIFY] Recipient confirmed: '{header_name}' matches '{name}'.")
 

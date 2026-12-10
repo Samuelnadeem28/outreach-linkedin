@@ -40,7 +40,19 @@
     $('nextActions').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>open(b.dataset.open));
     const replyCount=queue.filter(a=>a.kind==='reply').length,promiseCount=queue.filter(a=>a.kind==='promise').length;
     $('attentionCount').textContent=queue.length+' actions · newest replies, oldest due dates first';
-    $('memoryStats').innerHTML=`<div class="day-stat"><span>Waiting for your reply</span><strong>${replyCount}</strong></div><div class="day-stat"><span>Promises due</span><strong>${promiseCount}</strong></div><div class="day-stat"><span>Reminders due</span><strong>${queue.filter(a=>a.kind==='reminder').length}</strong></div><div class="day-stat"><span>Saved conversations</span><strong>${contacts.length}</strong></div>`;
+    const nowSeconds=Date.now()/1000;
+    const stats=[
+      ['replied',replyCount,'Replies waiting','Read and answer personally'],
+      ['due',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&c.due>0&&c.due<=nowSeconds).length,'Follow-ups due','Reminders that have come due'],
+      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply').length,'Awaiting reply','You reached out; no reply yet'],
+      ['new',contacts.filter(c=>c.status==='new').length,'Not contacted','Ready for an opener'],
+      ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link','Inbox previews without a message link'],
+      [null,contacts.length,'Saved conversations','History available for outreach'],
+    ];
+    $('memoryStats').innerHTML=stats.map(([filter,count,label,help])=>filter
+      ?`<button type="button" class="day-stat" data-stat-filter="${filter}"><span>${label}</span><strong>${count}</strong><small>${help}</small></button>`
+      :`<div class="day-stat"><span>${label}</span><strong>${count}</strong><small>${help}</small></div>`).join('');
+    $('memoryStats').querySelectorAll('[data-stat-filter]').forEach(b=>b.onclick=()=>document.dispatchEvent(new CustomEvent('workspace-filter',{detail:b.dataset.statFilter})));
     $('relationshipPipeline').innerHTML=stages.map(s=>`<button type="button" data-stage="${esc(s)}"><span class="stage-label">${esc(s)}</span><strong>${contacts.filter(c=>current[c.url]?.stage===s).length}</strong></button>`).join('');
     $('relationshipPipeline').querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>document.dispatchEvent(new CustomEvent('workspace-stage',{detail:b.dataset.stage})));
   }
