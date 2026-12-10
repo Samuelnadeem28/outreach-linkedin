@@ -1,0 +1,35 @@
+const {chromium}=require('C:/Users/samue/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
+  const page=await browser.newPage({viewport:{width:1440,height:1100}});const errors=[],starts=[];page.setDefaultTimeout(15000);page.setDefaultNavigationTimeout(12000);
+  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
+  // Test-only origin normalization for the isolated fixture on port 5002.
+  await page.route('**/api/memory/**',async r=>r.fulfill({response:await r.fetch({headers:{...r.request().headers(),origin:'http://127.0.0.1:5001'}})}));
+  await page.route('**/start',r=>{starts.push(r.request().postDataJSON());return r.fulfill({json:{status:'started'}});});
+  await page.request.post('http://127.0.0.1:5002/fixture/reset');
+  await page.goto('http://127.0.0.1:5002');await page.locator('[data-view="dashboard"]').click();
+  await page.locator('.attention-row').first().waitFor();
+  assert.match(await page.locator('#nextActions').innerText(),/LATEEF AHMED/);assert.match(await page.locator('#nextActions').innerText(),/Overdue promise/);
+  assert.equal(await page.locator('#relationshipPipeline button').count(),6);
+  await page.screenshot({path:'data/workspace-dashboard.png',fullPage:true});
+  await page.locator('.attention-row').filter({hasText:'LATEEF AHMED'}).click();await page.locator('[data-handled]').waitFor();
+  await page.locator('[data-handled]').click();await page.waitForFunction(()=>!document.querySelector('[data-handled]'),null,{timeout:15000});
+  await page.locator('#leadStage').selectOption('Qualified');await page.waitForFunction(()=>document.querySelector('#leadStage')?.value==='Qualified'&&!document.querySelector('#leadStage')?.disabled);
+  await page.locator('[data-view="dashboard"]').click();await page.waitForFunction(()=>!document.querySelector('#nextActions').textContent.includes('LATEEF AHMED'));
+  await page.locator('#relationshipPipeline [data-stage="Nurture"]').click();await page.locator('[data-contact]').filter({hasText:'Guy Tomer'}).click();
+  await page.locator('[data-promise]').waitFor();assert.match(await page.locator('[data-promise]').innerText(),/Contact me next month/);
+  await page.locator('[data-promise-date]').fill('2099-01-10');await page.locator('[data-confirm]').click();await page.locator('[data-done]').waitFor();
+  assert.match(await page.locator('[data-promise]').innerText(),/2099/);
+  await page.screenshot({path:'data/workspace-followups.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'data/workspace-followups-mobile.png',fullPage:true});
+  await page.locator('[data-view="dashboard"]').click();await page.screenshot({path:'data/workspace-dashboard-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.setViewportSize({width:1440,height:1100});
+  await page.locator('[data-view="setup"]').click();await page.locator('#names').fill('Alex Morgan\nLATEEF AHMED');await page.locator('#urls').fill('https://www.linkedin.com/messaging/thread/alex-new/\nhttps://www.linkedin.com/messaging/thread/lateef/');
+  await page.locator('[data-view="messages"]').click();await page.locator('#openerSlots textarea').first().fill('Hi [Name], lovely to connect.');
+  await page.evaluate(()=>document.querySelector('#dmForm').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true})));
+  await page.locator('.review-row').first().waitFor();assert.match(await page.locator('.review-dialog').innerText(),/Hi Alex, lovely to connect/);assert.match(await page.locator('.review-dialog').innerText(),/No message will be sent/);
+  assert.equal(starts.length,0);await page.screenshot({path:'data/workspace-review.png',fullPage:true});await page.locator('[data-close]').click();assert.equal(starts.length,0);
+  await page.evaluate(()=>document.querySelector('#dmForm').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true})));
+  await page.locator('.review-row').first().waitFor();await page.locator('[data-start]').click();await page.waitForFunction(()=>!document.querySelector('.review-dialog'));await page.waitForTimeout(150);assert.equal(starts.length,1);assert.ok(starts[0].review_id);
+  assert.deepEqual(errors,[]);console.log('Workspace UI passed: ranked attention, handled reply, manual stage, promise confirmation, pipeline filter, desktop/mobile fit, exact batch review, cancellation and explicit start. Start endpoint was intercepted; no messages sent.');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,169 +1,202 @@
-/* Collector: explicit jobs, never inferred from the current LinkedIn URL. */
+/* Preview reader: no conversation clicks, scrolling, or navigation. */
 (() => {
-  if(window.__outreachCollectorV21)return;window.__outreachCollectorV21=true;
-  let active=null,finished=null;
-  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const VERSION='2.9.0';
+  if(window.__sidekickPreview?.version===VERSION)return;
+  if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();
+  const normalize=value=>clean(value).normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const shown=el=>!!el?.getClientRects().length;
-  const key=url=>{if(!url)return '';try{return new URL(url,location.href).pathname.match(/^\/messaging\/thread\/([^/]+)/)?.[1]||'';}catch{return '';}};
-  const visible=(root,selector)=>[...root.querySelectorAll(selector)].find(shown);
+  const key=url=>{if(!url?.trim())return '';try{const u=new URL(url,location.origin);return u.origin==='https://www.linkedin.com'?u.pathname.match(/^\/messaging\/thread\/([^/]+)/)?.[1]||'':'';}catch{return '';}};
   const generic=text=>!text||/messaging overlay|press enter|list of conversations|^messaging$|^new message$/i.test(text);
-  const tell=message=>chrome.runtime.sendMessage(message);
-  function current(job){return active?.id===job.id;}
-  function assertSession(){if(/\/login|\/checkpoint|\/authwall/.test(location.pathname)||document.querySelector('input[name="session_key"]'))throw Object.assign(Error('LinkedIn sign-in is required. Open the scan tab and sign in, then resume.'),{login:true});}
-  async function progress(job,text){if(current(job))await tell({type:'progress',jobId:job.id,text}).catch(()=>{});}
+  function messageDate(dayLabel,clock,reference){
+    const label=clean(dayLabel).replace(/,/g,'').toLowerCase();
+    const anchor=new Date(reference), day=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate());
+    let source='calendar_heading';
+    if(label==='today'||label==='yesterday'){
+      day.setDate(day.getDate()-(label==='yesterday'?1:0));source='relative_day';
+    }else if(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].includes(label)){
+      const weekday=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].indexOf(label);
+      day.setDate(day.getDate()-(day.getDay()-weekday+7)%7);source='relative_weekday';
+    }else{
+      const months=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+      const normalized=label.replace(/^(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+/, '');
+      const iso=normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const named=normalized.match(/^([a-z]+)\s+(\d{1,2})(?:\s+(\d{4}))?$/);
+      const reversed=normalized.match(/^(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?$/);
+      const month=iso?Number(iso[2])-1:months.indexOf((named?.[1]||reversed?.[2]||'').slice(0,3));
+      const date=Number(iso?.[3]||named?.[2]||reversed?.[1]);
+      const year=Number(iso?.[1]||named?.[3]||reversed?.[3]||anchor.getFullYear());
+      if(month<0||month>11||!date)return null;
+      day.setFullYear(year,month,date);
+      if(day.getMonth()!==month||day.getDate()!==date)return null;
+      if(!iso&&!named?.[3]&&!reversed?.[3]&&day>anchor){day.setFullYear(year-1);source='inferred_year';if(day.getMonth()!==month||day.getDate()!==date)return null;}
+    }
+    if(day>anchor)return null;
+    const pad=n=>String(n).padStart(2,'0');
+    const dayText=`${day.getFullYear()}-${pad(day.getMonth()+1)}-${pad(day.getDate())}`;
+    const time=clean(clock).match(/^(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\.?)?$/i);
+    if(!time)return {date:dayText,date_source:source};
+    let hour=Number(time[1]),minute=Number(time[2]);
+    if(minute>59||hour>(time[3]?12:23)||(time[3]&&hour<1))return {date:dayText,date_source:source};
+    if(time[3])hour=hour%12+(time[3].toLowerCase()==='p'?12:0);
+    day.setHours(hour,minute,0,0);
+    if(day.getTime()>reference+60000)return null;
+    const offset=-day.getTimezoneOffset(),sign=offset>=0?'+':'-';
+    return {date:`${dayText}T${pad(hour)}:${pad(minute)}:00${sign}${pad(Math.floor(Math.abs(offset)/60))}:${pad(Math.abs(offset)%60)}`,date_source:source};
+  }
+  const snippetSelector='.msg-conversation-card__message-snippet,.msg-conversation-listitem__message-snippet,[data-test-message-snippet],[data-test-conversation-snippet]';
+  const titleSelector='.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,[data-test-conversation-participant-name],h3';
+  const rowSelector='.msg-conversation-listitem,.msg-conversation-card,[data-test-conversation-list-item],[role="listitem"],li';
+  function rendered(el){
+    if(!shown(el))return false;
+    for(let node=el;node&&node!==document.documentElement;node=node.parentElement){
+      if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
+      const style=getComputedStyle(node);if(style.display==='none'||style.visibility==='hidden')return false;
+    }
+    return true;
+  }
+  function unreadState(row,snippet){
+    const marked=!!snippet?.matches('[class*="--unread"],[data-unread="true"]')||row.matches('[class*="--unread"],[data-unread="true"]');
+    const badges=[...row.querySelectorAll('.notification-badge--show,.notification-badge__count,[data-test-notification-a11y],[aria-label]')];
+    let count=0,accessible=false;
+    for(const badge of badges){
+      if(!shown(badge)||badge.hidden)continue;
+      if(badge.matches('.notification-badge--show')&&badge.querySelector('.notification-badge__count,[data-test-notification-a11y]'))continue;
+      const text=clean(badge.getAttribute('aria-label')||badge.textContent);
+      if(/\b(?:unread|new (?:message|notification))s?\b/i.test(text)){accessible=true;count=Math.max(count,Number(text.match(/\d+/)?.[0]||1));}
+      if(badge.matches('.notification-badge__count,.notification-badge--show')&&/^\d+$/.test(text))count=Math.max(count,Number(text));
+    }
+    return {unread:marked||accessible||count>0,unreadCount:count||(marked||accessible?1:0)};
+  }
   function entries(){
-    const found=[];const elements=new Set();
-    const selector='.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"]';
-    const inbox=document.querySelector('.msg-conversations-container')||document;
-    for(const element of inbox.querySelectorAll(selector)){
-      if(!shown(element))continue;
-      const clickTarget=element.closest('.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link')||element;
-      if(elements.has(clickTarget))continue;elements.add(clickTarget);
-      const row=clickTarget.closest('.msg-conversation-listitem,.msg-conversation-card,li')||clickTarget;
-      const title=row.querySelector('.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,h3');
-      const name=clean(title?.textContent||clickTarget.getAttribute('aria-label')||'');if(generic(name))continue;
-      const preview=clean(row.querySelector('.msg-conversation-card__message-snippet')?.textContent||'');
-      const anchor=clickTarget.matches('a[href]')?clickTarget:row.querySelector('a[href*="/messaging/thread/"]');
-      const id=key(anchor?.href||'');let avatar='';try{avatar=new URL(row.querySelector('img')?.src||'').pathname;}catch{}
-      const rowKey=row.getAttribute('data-conversation-urn')||row.getAttribute('data-entity-urn')||[name,avatar,preview].join('|');
-      found.push({url:id?'https://www.linkedin.com/messaging/thread/'+id+'/':'',name,preview,rowKey,element:clickTarget});
+    const found=[],elements=new Set();
+    // Search the rendered document, not the first inbox container: LinkedIn can
+    // keep a hidden inbox/overlay mounted before the active list in DOM order.
+    const seeds=document.querySelectorAll(snippetSelector+',.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"]');
+    for(const seed of seeds){
+      if(!rendered(seed)||seed.closest('.msg-s-message-list-content,.msg-s-message-list__event-list'))continue;
+      let row=seed.closest(rowSelector);
+      if(!row){
+        // Some layouts use plain focusable DIVs rather than links or list items.
+        for(let parent=seed;parent&&parent!==document.body;parent=parent.parentElement){
+          if(parent.querySelector(titleSelector)&&parent.querySelector(snippetSelector)&&parent.querySelectorAll(snippetSelector).length===1){row=parent;break;}
+        }
+      }
+      if(!row||elements.has(row)||row.querySelectorAll(snippetSelector).length>1)continue;
+      const snippet=row.querySelector(snippetSelector);if(!snippet||!rendered(snippet))continue;
+      const title=row.querySelector(titleSelector);
+      const avatarImage=row.querySelector('img[alt]');
+      const name=clean(title?.textContent||avatarImage?.getAttribute('alt')||'');if(generic(name))continue;
+      elements.add(row);
+      const preview=clean(snippet.textContent);if(!preview)continue;
+      const anchor=row.matches('a[href*="/messaging/thread/"]')?row:row.querySelector('a[href*="/messaging/thread/"]');
+      const id=key(anchor?.getAttribute('href')||'');let avatar='';try{avatar=new URL(avatarImage?.src||'').pathname;}catch{}
+      const rowKey=row.getAttribute('data-conversation-urn')||row.getAttribute('data-entity-urn')||[name,avatar].join('|');
+      const legacyKey=[name,avatar,preview].join('|');
+      const profile=row.querySelector('a[href*="/in/"]')?.href||'';
+      const {unread,unreadCount}=unreadState(row,snippet);
+      const time=row.querySelector('time,.msg-conversation-listitem__time-stamp,.msg-conversation-card__time-stamp');
+      const dateLabel=clean(time?.textContent||''),absolute=time?.getAttribute('datetime');
+      const resolved=absolute&&/^\d{4}-\d{2}-\d{2}/.test(absolute)?{date:absolute}:messageDate(/^(\d{1,2}):/.test(dateLabel)?'today':dateLabel,/^(\d{1,2}):/.test(dateLabel)?dateLabel:'',Date.now());
+      const sender=preview.match(/^([^:]+):/);
+      const direction=/^You:/i.test(preview)?'outbound':sender&&(normalize(name).split(' ').includes(normalize(sender[1]))||normalize(sender[1])===normalize(name)||normalize(name).startsWith(normalize(sender[1])+' '))?'inbound':'unknown';
+      found.push({inbox_rank:found.length,element:row,url:id?'https://www.linkedin.com/messaging/thread/'+id+'/':'',name,preview,rowKey,legacyKey,profile,unread,unreadCount,direction,date:resolved?.date||'',dateLabel});
     }
     return found;
   }
-  function scrollContainer(){
-    const list=visible(document,'.msg-conversations-container__conversations-list,.msg-conversations-container__convo-list,.msg-conversations-container');
-    if(!list)return null;
-    const candidates=[list,...list.querySelectorAll('ul,div')];let parent=list.parentElement;
-    for(let i=0;parent&&i<3;i++,parent=parent.parentElement)candidates.push(parent);
-    return candidates.find(el=>shown(el)&&el.scrollHeight>el.clientHeight+10&&/auto|scroll/.test(getComputedStyle(el).overflowY))||list;
+  async function loadedRows(){
+    const rows=entries();if(rows.length)return rows;
+    // Wait briefly for SPA rendering without reloading, scrolling, or clicking.
+    return new Promise(resolve=>{
+      let done=false,timer;
+      const finish=rows=>{if(done)return;done=true;observer.disconnect();clearTimeout(timer);resolve(rows);};
+      const observer=new MutationObserver(()=>{const rows=entries();if(rows.length)finish(rows);});
+      observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style']});
+      timer=setTimeout(()=>finish(entries()),1800);
+    });
   }
-  async function openRow(job,row){
-    if(!row.element.isConnected)return null;
-    const beforeUrl=location.href;const beforeContact=readConversation({...job,url:null});
-    row.element.scrollIntoView({block:'nearest'});
-    // Click the conversation container, never its selection checkbox.
-    row.element.click();
-    const until=Math.min(Date.now()+12000,job.deadline-2000);let last='',steady=0;
-    while(current(job)&&Date.now()<until){
-      assertSession();await sleep(500);
-      const selectedRow=entries().find(candidate=>candidate.rowKey===row.rowKey)?.element||row.element;
-      const isSelected=selectedRow.classList.contains('msg-conversations-container__convo-item-link--active')||
-        !!selectedRow.querySelector('.msg-conversation-listitem__active-text')||selectedRow.getAttribute('aria-selected')==='true';
-      const contact=readConversation({...job,url:null,expectedName:row.name});
-      if(contact&&isSelected){
-        const signature=JSON.stringify([contact.url,contact.name,contact.messages]);
-        steady=signature===last?steady+1:0;last=signature;
-        if(steady>=2){
-          // Some inbox variants switch content without changing the route. Never assign
-          // that new person's messages to the previous conversation's thread URL.
-          if(location.href===beforeUrl&&beforeContact?.profile_url!==contact.profile_url){if(!contact.profile_url)return null;contact.url=contact.profile_url;}
-          return contact;
+
+  async function collect(job){
+    if(!location.pathname.startsWith('/messaging/'))throw Error('Open the LinkedIn messaging inbox, then check again.');
+    const rows=await loadedRows(),found=[],seen=new Set(),unlinked=[];
+    for(const row of rows){
+      const sender=clean(row.preview.match(/^([^:]+):/)?.[1]);
+      const confirmed=(job.confirmedNames||[]).filter(c=>normalize(c.name)===normalize(row.name)||normalize(c.name)===normalize(sender));
+      const urls=new Set(confirmed.map(c=>c.url));
+      const url=row.url||row.profile||job.knownRows?.[row.rowKey]?.url||job.knownRows?.[row.legacyKey]?.url||(urls.size===1?[...urls][0]:'');
+      const {element,rowKey,legacyKey,profile,...entry}=row;
+      if(!url){unlinked.push({inbox_rank:row.inbox_rank,preview_key:row.rowKey,date:row.date,dateLabel:row.dateLabel,name:row.name,preview:row.preview,unread:row.unread,unreadCount:row.unreadCount,direction:row.direction});continue;}
+      if(seen.has(url))continue;seen.add(url);found.push({...entry,inbox_rank:row.inbox_rank,url,preview_key:row.rowKey});
+    }
+    if(!rows.length)throw Error('Sidekick could not recognize this inbox layout. Your conversations were left untouched. Export diagnostics from Help so the layout can be checked.');
+    return {entries:found,skipped:unlinked.length,scanned:rows.length,unread:rows.filter(r=>r.unread).length,unreadMessages:rows.reduce((n,r)=>n+r.unreadCount,0),unlinked};
+  }
+
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  function threadPanel(expected){
+    const panels=[...document.querySelectorAll('.msg-thread,.msg-conversation-container,.msg-overlay-conversation-bubble')].filter(rendered);
+    return panels.find(panel=>[...panel.querySelectorAll('.msg-thread__link-to-profile,.msg-entity-lockup__entity-title,.msg-overlay-bubble-header__title,.msg-thread__top-controls a[href*="/in/"]')].some(el=>rendered(el)&&normalize(el.textContent)===normalize(expected)));
+  }
+  function transcript(panel,ownName){
+    let sender='',day='',clock='';const messages=[];
+    for(const el of panel.querySelectorAll('.msg-s-message-list__time-heading,.msg-s-event-listitem')){
+      if(el.matches('.msg-s-message-list__time-heading')){day=clean(el.textContent);continue;}
+      const name=clean(el.querySelector('.msg-s-message-group__name')?.textContent);
+      if(name)sender=name;
+      const stamp=clean(el.querySelector('.msg-s-message-group__timestamp')?.textContent);if(stamp)clock=stamp;
+      const text=clean(el.querySelector('.msg-s-event-listitem__body')?.textContent);if(!text)continue;
+      const direction=normalize(sender)===normalize(ownName)||/^you$/i.test(sender)?'outbound':sender?'inbound':'unknown';
+      const resolved=messageDate(day,clock,Date.now());
+      const id=el.getAttribute('data-event-urn')||el.getAttribute('data-urn');
+      messages.push({...id?{id}:{},sender,text,direction,date:resolved?.date||'',date_source:resolved?.date_source||'unresolved',date_label:clean(day+' '+clock)});
+    }
+    return messages;
+  }
+  async function captureReplies(job){
+    if(!clean(job.ownName))throw Error('Save your LinkedIn display name in Sidekick settings before capturing history.');
+    const initial=await loadedRows();
+    const wanted=initial.filter(r=>{if(job.target)return r.rowKey===job.target;const previous=job.capturedPreviews?.[r.rowKey];return (r.direction==='inbound'||(job.repliedKeys||[]).includes(r.rowKey))&&!(previous&&previous.preview===r.preview&&previous.date===r.date&&previous.dateLabel===r.dateLabel);});
+    if(!wanted.length)throw Error('No uncaptured matching reply is loaded. Choose a specific conversation to recapture it, or scroll to more replies and try again.');
+    const captured=[],failures=[];
+    for(const original of wanted.slice(0,10)){
+      try{
+        const matches=entries().filter(r=>r.rowKey===original.rowKey);
+        if(matches.length!==1)throw Error('The inbox row is missing or ambiguous');
+        const row=matches[0];
+        if(row.direction!=='inbound'&&row.rowKey!==job.target&&!(job.repliedKeys||[]).includes(row.rowKey))throw Error('Latest preview is no longer an incoming reply; review manually');
+        const trigger=row.element.querySelector('.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"],[role="button"]')||row.element;
+        trigger.click();
+        let panel=null;
+        for(let i=0;i<30;i++){await pause(200);panel=threadPanel(row.name);if(panel&&key(location.href)&&panel.querySelector('.msg-s-event-listitem__body'))break;panel=null;}
+        if(!panel)throw Error('Could not verify the opened conversation header and message list');
+        const url='https://www.linkedin.com/messaging/thread/'+key(location.href)+'/';
+        const seen=new Map();let stable=0,previous='',coverage='partial';
+        for(let round=0;round<20;round++){
+          if(!threadPanel(row.name)||!location.href.startsWith(url))throw Error('Conversation changed during capture');
+          for(const m of transcript(panel,job.ownName))seen.set(m.id||JSON.stringify([m.sender,m.text,m.date_label]),m);
+          const list=panel.querySelector('.msg-s-message-list-content');
+          let scroller=list;
+          while(scroller&&scroller!==panel&&scroller.scrollHeight<=scroller.clientHeight+2)scroller=scroller.parentElement;
+          const fingerprint=[seen.size,list?.textContent?.slice(0,200)].join('|');
+          stable=fingerprint===previous?stable+1:0;previous=fingerprint;
+          if(stable>=3){coverage='loaded_history';break;}
+          if(!scroller)break;
+          scroller.scrollTop=0;scroller.dispatchEvent(new Event('scroll',{bubbles:true}));await pause(450);
         }
-      }
+        if(!seen.size)throw Error('No messages could be read');
+        // Observed history is never labelled complete without evidence of its beginning.
+        const messages=[...seen.values()].sort((a,b)=>a.date&&b.date?a.date.localeCompare(b.date):0);
+        captured.push({url,name:row.name,preview_key:row.rowKey,preview:row.preview,direction:row.direction,unread:false,date:row.date,dateLabel:row.dateLabel,messages,history_coverage:coverage,captured_at:Date.now()/1000,capture_note:coverage==='loaded_history'?'Captured the history LinkedIn loaded after scrolling back. Older unavailable messages may be missing.':'Partial capture: the history loading limit was reached. Capture again to check for older messages.'});
+      }catch(e){failures.push({name:original.name,error:e.message});}
     }
-    return null;
+    return {entries:captured,unlinked:[],scanned:wanted.length,unread:0,skipped:0,capture:true,failures,remaining:Math.max(0,wanted.length-10)};
   }
-  async function discover(job){
-    const found=new Map(),seen=new Set();let container=null,last='',steady=0,passes=0,attempted=0,failed=0;
-    while(current(job)&&Date.now()<job.deadline-2000){
-      assertSession();container=scrollContainer();
-      if(!passes&&container){container.scrollTop=0;await sleep(650);}
-      const rows=entries();
-      for(const row of rows){
-        if(!current(job)||Date.now()>=job.deadline-2000)break;
-        if(seen.has(row.rowKey))continue;seen.add(row.rowKey);
-        if(row.url){found.set(row.url,{url:row.url,name:row.name,preview:row.preview});continue;}
-        const cached=job.knownRows?.[row.rowKey];
-        if(!job.forceScan&&cached&&Date.now()-cached.checked<6*3600000){found.set(cached.url,{url:cached.url,name:row.name,preview:row.preview,captured:true});continue;}
-        attempted++;await progress(job,`Opening ${row.name} · ${attempted} inbox rows checked`);
-        const contact=await openRow(job,entries().find(candidate=>candidate.rowKey===row.rowKey)||row);
-        if(contact){
-          const saved=await tell({type:'rowCapture',jobId:job.id,runId:job.runId,rowKey:row.rowKey,preview:row.preview,contact});
-          if(saved?.ok){const url=saved.url||contact.url;found.set(url,{url,name:contact.name,preview:row.preview,captured:true});}
-        }else{
-          failed++;
-          await tell({type:'rowError',jobId:job.id,runId:job.runId,name:row.name,error:'Clicked the inbox row, but its selected state and message header did not settle. Continuing to the next row.'});
-        }
-      }
-      if(!current(job))return {entries:[...found.values()],partial:true};
-      if(container){
-        const bottom=container.scrollTop+container.clientHeight>=container.scrollHeight-8;
-        const signature=[seen.size,container.scrollHeight,Math.round(container.scrollTop)].join(':');
-        steady=bottom&&signature===last?steady+1:0;last=signature;
-        if(seen.size&&steady>=3)return {entries:[...found.values()],partial:failed>0};
-        container.scrollTop=Math.min(container.scrollTop+Math.max(container.clientHeight*.8,260),container.scrollHeight);
-      }
-      passes++;
-      await progress(job,`Inbox: ${seen.size} rows found · ${found.size} conversations identified`);
-      await sleep(800);
-      if(!container&&Date.now()-job.started>15000)break;
-    }
-    if(!seen.size)throw Error('No clickable conversation rows appeared in the inbox. Open the scan tab and check that the conversation list is visible.');
-    return {entries:[...found.values()],partial:true};
-  }
-  function readConversation(job){
-    if(job.url&&key(location.href)!==key(job.url))return null;
-    // The supplied LinkedIn markup places the profile card and messages inside this UL.
-    const lists=[...document.querySelectorAll('ul.msg-s-message-list-content,.msg-s-message-list-content,.msg-s-message-list__event-list')].filter(shown);
-    const list=job.expectedName?lists.find(candidate=>clean(candidate.querySelector('.profile-card-one-to-one__profile-link')?.textContent).toLocaleLowerCase()===clean(job.expectedName).toLocaleLowerCase()):lists[0];
-    if(!list)return null;
-    const root=list.closest('.msg-thread,.msg-convo-wrapper,.msg-overlay-conversation-bubble')||list;
-    const profile=visible(list,'.msg-s-profile-card a.profile-card-one-to-one__profile-link')||
-      visible(root,'.msg-thread__link-to-profile,.profile-card-one-to-one__profile-link');
-    const header=profile||visible(root,'.msg-thread__name,.msg-entity-lockup__entity-title,.msg-overlay-bubble-header__title');
-    const name=clean(header?.textContent);if(generic(name))return null;
-    if(job.expectedName&&name.toLocaleLowerCase()!==clean(job.expectedName).toLocaleLowerCase())return null;
-    const profileUrl=profile?.href||list.querySelector('.msg-s-profile-card a[href*="/in/"]')?.href;
-    const thread=key(location.href);const url=job.url||(thread?'https://www.linkedin.com/messaging/thread/'+thread+'/':profileUrl);
-    if(!url)return null;
-    const messages=[];let sender='',heading='',senderProfile='';const ids=new Set();
-    // Only actual message DIVs: selecting their enclosing LI too duplicates each message.
-    for(const item of list.querySelectorAll('.msg-s-event-listitem')){
-      const event=item.closest('li.msg-s-message-list__event');
-      const day=event?.querySelector('.msg-s-message-list__time-heading');if(day)heading=clean(day.textContent);
-      const author=item.querySelector('.msg-s-message-group__name');if(author)sender=clean(author.textContent);
-      const body=item.querySelector('.msg-s-event-listitem__body');if(!body)continue;
-      const text=body.innerText.trim();if(!text)continue;
-      const id=item.getAttribute('data-event-urn')||item.id||'';if(id&&ids.has(id))continue;if(id)ids.add(id);
-      const authorUrl=item.querySelector('.msg-s-message-group__meta a[href*="/in/"],a.msg-s-event-listitem__link[href*="/in/"]')?.href;
-      if(authorUrl)senderProfile=authorUrl;
-      const owner=id.match(/^urn:li:msg_message:\(urn:li:fsd_profile:([^,]+),/)?.[1];
-      let authorId='';try{authorId=new URL(senderProfile).pathname.split('/').filter(Boolean).at(-1)||'';}catch{}
-      const self=(owner&&authorId===owner)||item.classList.contains('msg-s-event-listitem--self')||(job.ownName&&sender.toLocaleLowerCase()===job.ownName.toLocaleLowerCase());
-      const inbound=!self&&(item.classList.contains('msg-s-event-listitem--other')||
-        (profileUrl&&authorUrl===profileUrl)||sender.toLocaleLowerCase()===name.toLocaleLowerCase());
-      const timestamp=item.querySelector('.msg-s-message-group__timestamp');
-      messages.push({id,sender,text,direction:self?'outbound':inbound?'inbound':'unknown',date:timestamp?.getAttribute('datetime')||clean(heading+' '+(timestamp?.textContent||''))});
-    }
-    if(!messages.length)return null;
-    return {url,name,messages,profile_url:profileUrl,observed_at:Date.now()/1000};
-  }
-  async function capture(job){
-    let last='',steady=0;
-    while(current(job)&&Date.now()<job.deadline-2000){
-      assertSession();const contact=readConversation(job);
-      if(contact){const signature=JSON.stringify([contact.name,contact.messages]);steady=signature===last?steady+1:0;last=signature;if(steady>=2)return {contact};}
-      await sleep(650);
-    }
-    throw Error(key(location.href)!==key(job.url)?'LinkedIn did not open the requested conversation.':'The requested conversation opened, but its recipient or messages could not be read.');
-  }
-  async function execute(job){
-    active=job;let result;
-    try{result=job.kind==='discover'?await discover(job):await capture(job);}
-    catch(error){result={error:error.message,login:!!error.login};}
-    if(!current(job))return;
-    finished={type:'result',jobId:job.id,runId:job.runId,result};
-    await tell(finished).catch(()=>{});
-  }
-  chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-    if(message.type==='cancel'){if(active?.id===message.jobId){active=null;finished=null;}reply({ok:true});return;}
-    if(message.type!=='execute')return;
-    const job=message.job;
-    if(active?.id===job.id){if(finished?.jobId===job.id)tell(finished).catch(()=>{});reply({accepted:true});return;}
-    finished=null;execute(job);reply({accepted:true});
-  });
-  // Reconnect after service-worker suspension without reloading the page.
-  tell({type:'hello'}).catch(()=>{});
-  setInterval(()=>tell({type:'hello'}).catch(()=>{}),10000);
+  const listener=(message,sender,reply)=>{
+    if(message.type==='previewPing'){reply({version:VERSION});return;}
+    if(!['previewCheck','captureReplies'].includes(message.type)||message.version!==VERSION)return;
+    (message.type==='captureReplies'?captureReplies:collect)(message.job||{}).then(result=>reply({version:VERSION,result}),e=>reply({version:VERSION,result:{error:e.message}}));
+    return true;
+  };
+  window.__sidekickPreview={version:VERSION,listener};
+  chrome.runtime.onMessage.addListener(listener);
 })();

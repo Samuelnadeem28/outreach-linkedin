@@ -1,3 +1,4 @@
+import sending_reader
 from flask import Flask, render_template, request, jsonify, send_file
 import threading
 import time
@@ -17,6 +18,7 @@ import io
 import os
 import json
 import datetime
+from urllib.parse import urlparse
 try:
     import requests
 except ImportError:
@@ -68,43 +70,149 @@ def _gemini_generate(prompt, timeout=25):
     return None
 
 
-def ai_classify_state(lead_name, transcript, seen_by_lead, known_pitches=None):
-    """Classify the conversation into one of three states so the bot can route:
-      - "new"      : ME has NOT sent any real outreach/pitch yet.
-      - "no_reply" : ME already pitched, but the LEAD never genuinely replied.
-      - "replied"  : the LEAD genuinely replied / engaged / declined.
-    Judged by MEANING, so it works even after you reword your message.
-    `known_pitches` are examples of ME's real outreach so the AI recognises a
-    prior pitch even if it was worded differently. Returns (state, reason) or
-    (None, reason) if the AI is unavailable."""
+def _names_match_simple(expected, found):
+    if not expected or not found:
+        return False
+    exp = re.findall(r"\w+", expected.casefold())
+    fnd = re.findall(r"\w+", found.casefold())
+    return bool(exp) and len(exp) <= len(fnd) and exp == fnd[:len(exp)]
+
+
+def _recipient_names_match(expected, found):
+    """Confirm opened chat header belongs to expected recipient (supports first/last/partial entries)."""
+    if _names_match_simple(expected, found):
+        return True
+    if not expected or not found:
+        return False
+    exp = re.findall(r"\w+", expected.casefold())
+    fnd = re.findall(r"\w+", found.casefold())
+    if not exp or not fnd or len(exp) > len(fnd):
+        return False
+    if all(w in fnd for w in exp):
+        return True
+    if len(exp) == 1 and len(exp[0]) >= 4 and any(w.startswith(exp[0]) for w in fnd):
+        return True
+    return False
+
+
+def _speaker_role(sender, lead_name="", header_name="", own_name="", direction_hint=None):
+    """Accurately identify whether a transcript message is from 'me', 'lead', or 'unknown'.
+    Never mislabels an unrecognized sender or lead name as 'me'."""
+    if direction_hint == "outbound":
+        return "me"
+    if direction_hint == "inbound":
+        return "lead"
+    raw = (sender or "").strip()
+    if not raw:
+        return "unknown"
+    tokens = re.findall(r"\w+", raw.casefold())
+    if not tokens:
+        return "unknown"
+    joined = " ".join(tokens)
+    if joined in ("you", "me"):
+        return "me"
+    if own_name:
+        own_tokens = re.findall(r"\w+", own_name.casefold())
+        if own_tokens and (tokens == own_tokens or (len(own_tokens) <= len(tokens) and own_tokens == tokens[:len(own_tokens)]) or all(w in own_tokens for w in tokens)):
+            return "me"
+    for ref in (header_name, lead_name):
+        if not ref:
+            continue
+        if _recipient_names_match(ref, raw) or _recipient_names_match(raw, ref):
+            return "lead"
+    return "unknown"
+
+
+def _detect_own_name(driver):
+    """Read the logged-in user's display name from LinkedIn UI or saved settings."""
+    saved = ""
+    try:
+        with memory.connect() as db:
+            row = db.execute("SELECT value FROM settings WHERE key='own_name'").fetchone()
+            mon = db.execute("SELECT value FROM settings WHERE key='monitor'").fetchone()
+            saved = (row[0] if row else "") or (json.loads(mon[0]).get("own_name", "") if mon else "")
+    except Exception:
+        saved = ""
+    detected = ""
+    try:
+        raw = driver.execute_script(r"""
+        const selectors = [
+            'img.global-nav__me-photo[alt]',
+            '.global-nav__me img[alt]',
+            '.feed-identity-module__actor-meta a',
+            'button.global-nav__primary-link-me-menu-trigger img[alt]'
+        ];
+        for (const s of selectors) {
+            const el = document.querySelector(s);
+            if (!el) continue;
+            const txt = (el.getAttribute('alt') || el.innerText || el.textContent || '').trim();
+            if (txt) return txt;
+        }
+        return '';
+        """) or ""
+        raw = re.sub(r'^(?:photo of|view)\s+', '', raw.strip(), flags=re.I)
+        raw = re.sub(r"['’]s\s+profile$", '', raw.strip(), flags=re.I).strip()
+        if raw and raw.lower() not in ("me", "you", "linkedin", "profile", "menu"):
+            detected = raw
+    except Exception:
+        pass
+    final_name = detected or saved.strip()
+    if final_name and not saved.strip():
+        try:
+            with memory.connect() as db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES ('own_name',?)", (final_name,))
+        except Exception:
+            pass
+    return final_name
+
+
+def ai_classify_state(lead_name, transcript, seen_by_lead, known_pitches=None, header_name="", own_name=""):
+    """Classify the conversation strictly:
+      - "new"            : No real human messages yet. Safe to send OPENER.
+      - "no_reply"       : ME sent initial outreach, LEAD never replied OR reacted. Safe to send FOLLOW-UP.
+      - "replied"        : LEAD replied OR reacted in any way. DO NOT send anything.
+      - "existing_convo" : LEAD messaged ME first OR a conversation is already happening/finished. DO NOT send anything.
+    Returns (state, reason) or (None, reason) if the AI is unavailable."""
+    display_lead = header_name or lead_name
     lines = []
     for m in transcript:
-        who = f"LEAD ({lead_name})" if _names_match_simple(lead_name, m.get("sender", "")) else "ME (the outreacher)"
-        lines.append(f"{who}: {m.get('text','').strip()}")
+        role = _speaker_role(m.get("sender", ""), lead_name, header_name, own_name, m.get("direction"))
+        raw_sender = (m.get("sender") or "").strip()
+        if role == "lead":
+            who = f"LEAD ({raw_sender or display_lead})"
+        elif role == "me":
+            who = f"ME ({raw_sender or own_name or 'the outreacher'})"
+        else:
+            who = f"PARTICIPANT (sender='{raw_sender or 'unknown'}')"
+        stamp = f"[{m['time']}] " if m.get("time") else ""
+        react_str = f" [REACTIONS: {', '.join(m['reactions'])}]" if m.get("reactions") else ""
+        lines.append(f"{stamp}{who}: {m.get('text','').strip()}{react_str}")
     convo = "\n".join(lines) if lines else "(no prior messages)"
 
     ref = ""
     if known_pitches:
         sample = "\n---\n".join(p.strip() for p in known_pitches[:8] if p and p.strip())
         if sample:
-            ref = (f"\nFor reference, ME's real outreach/pitch messages look like the examples below. "
-                   f"If any of ME's messages in the conversation resemble these in intent (even reworded), "
-                   f"treat it as ME having already pitched:\n<<<\n{sample}\n>>>\n")
+            ref = (f"\nFor reference, ME's outreach/pitch templates look like:\n<<<\n{sample}\n>>>\n")
 
-    prompt = f"""You analyze a LinkedIn conversation for a Dubai real-estate outreach assistant.
-"ME" is the outreacher. "LEAD" is the person ({lead_name}).
+    prompt = f"""You are a strict, clever LinkedIn outreach safety analyzer.
+"ME" is the account owner ({own_name or 'the outreacher'}).
+"LEAD" is the recipient ({display_lead}).
 
-Classify the CURRENT state as EXACTLY one of:
-- "replied": the LEAD sent any genuine reply or engaged — asked something, showed interest, declined, or had a real back-and-forth. Even a short sincere reply ("thanks, not now", "sure", "interesting") counts as replied.
-- "no_reply": ME already sent an outreach / pitch (in ANY wording) but the LEAD NEVER genuinely replied — they ignored it, only "seen" it, or only reacted/forwarded something.
-- "new": ME has NOT sent any real outreach/pitch yet — the thread is empty, or only has trivial/unrelated notes (a like, a birthday wish, a forwarded post) with no pitch from ME.
+Classify the conversation into EXACTLY ONE of these four states:
+1. "replied": ME sent a message AND the LEAD responded in ANY way — even a 1-word reply ("ok", "thanks"), an emoji, a thumbs-up/reaction, a question, a decline, or any [REACTIONS: ...]. Do NOT send a follow-up.
+2. "existing_convo": The LEAD messaged ME FIRST (before any outreach from ME), OR there is already an ongoing or completed conversation (back-and-forth, call recap, off-platform move, friendly chat, etc.), even if ME never sent a cold pitch yet! Do NOT send an opener AND do NOT send a follow-up.
+3. "no_reply": STRICTLY ONLY when ME clearly sent initial cold outreach message(s) AND the LEAD has NEVER replied, NEVER messaged before, and NEVER reacted (zero inbound messages, zero reactions). Only a seen receipt without reply/reaction counts as silence.
+4. "new": STRICTLY ONLY when there are NO real human messages or reactions at all (completely empty, or only automated LinkedIn connection acceptance notices). If ANY real message exists from anyone, NEVER choose "new".
+
+Think carefully about who wrote each message based on both sender labels and the message wording itself (e.g. if a PARTICIPANT message addresses ME by name or asks ME a question, that message is from the LEAD -> "existing_convo" or "replied"!). When in doubt between sending and skipping, ALWAYS choose "existing_convo" or "replied".
 {ref}
 CONVERSATION (oldest to newest):
 {convo}
 
 Lead has seen ME's last message: {seen_by_lead}
 
-Respond ONLY with JSON: {{"state":"new|no_reply|replied","reason":"one short sentence"}}"""
+Respond ONLY with JSON: {{"state":"new|no_reply|replied|existing_convo","reason":"one short sentence"}}"""
     raw = _gemini_generate(prompt)
     if not raw:
         return None, "AI unavailable (network/quota)"
@@ -113,19 +221,11 @@ Respond ONLY with JSON: {{"state":"new|no_reply|replied","reason":"one short sen
         obj = json.loads(match.group(0) if match else raw)
         state = str(obj.get("state", "")).strip().lower()
         reason = str(obj.get("reason", "")).strip()
-        if state in ("new", "no_reply", "replied"):
+        if state in ("new", "no_reply", "replied", "existing_convo"):
             return state, reason
     except Exception:
         pass
     return None, "AI returned an unclear answer"
-
-
-def _names_match_simple(expected, found):
-    if not expected or not found:
-        return False
-    exp = re.findall(r"\w+", expected.casefold())
-    fnd = re.findall(r"\w+", found.casefold())
-    return bool(exp) and len(exp) <= len(fnd) and exp == fnd[:len(exp)]
 
 
 # Behavior intervals (how often, in number of messages sent)
@@ -136,8 +236,10 @@ SESSION_REFRESH_EVERY = 15
 automation_thread = None
 pause_event = threading.Event()
 stop_event = threading.Event()
+worker_start_lock = threading.Lock()
 skip_event = threading.Event()  # abort/skip the CURRENT lead during the review window
 dm_status_dict = {}
+run_metrics = {}
 
 
 def should_log(line):
@@ -243,12 +345,13 @@ def safe_click(element, desc, retries=3):
 
 
 def dismiss_overlays(driver):
-    """Dismiss common LinkedIn popups (cookie banners, message focus prompts, etc.)."""
+    """Dismiss common LinkedIn popups (cookie banners, message focus prompts, etc.).
+    Never clicks buttons inside messaging panes or dialogs containing a textbox."""
     dismiss_xpaths = [
-        '//button[@aria-label="Dismiss"]',
-        '//button[contains(@aria-label, "Dismiss")]',
-        '//button[text()="Got it"]',
-        '//button[text()="Accept cookies" or text()="Accept"]',
+        '//button[@aria-label="Dismiss" and not(ancestor::*[contains(@class,"msg") or .//*[@role="textbox"]])]',
+        '//button[contains(@aria-label, "Dismiss") and not(ancestor::*[contains(@class,"msg") or .//*[@role="textbox"]])]',
+        '//button[text()="Got it" and not(ancestor::*[contains(@class,"msg") or .//*[@role="textbox"]])]',
+        '//button[(text()="Accept cookies" or text()="Accept") and not(ancestor::*[contains(@class,"msg") or .//*[@role="textbox"]])]',
     ]
     for xp in dismiss_xpaths:
         try:
@@ -320,13 +423,25 @@ scrape_status = {"running": False, "done": 0, "total": 0}
 _HEADER_XPATHS = [
     '//*[contains(@class, "msg") or contains(@class, "compose")]//span[contains(@class, "artdeco-pill__text") and normalize-space()]',
     '//span[contains(@class, "artdeco-pill__text") and normalize-space()]',
+    '//button[starts-with(@aria-label, "Remove ") or starts-with(@aria-label, "remove ")]',
     '//*[contains(@class, "msg-s-profile-card")]//a[contains(@class, "profile-card-one-to-one__profile-link")]//span[normalize-space()]',
     '//*[contains(@class, "msg-s-profile-card")]//span[contains(@class, "truncate") and normalize-space()]',
     '//*[contains(@class, "msg-overlay-bubble-header__title")]//span[normalize-space()]',
     '//h2[contains(@class, "msg-entity-lockup__entity-title")]',
     '//a[contains(@class, "msg-thread__link-to-profile")]//span[normalize-space()]',
+    '//*[contains(@class, "msg-thread") or contains(@class, "msg-overlay-conversation-bubble") or contains(@class, "msg-convo-wrapper")]//a[contains(@href, "/in/") and not(ancestor::*[contains(@class,"msg-s-message-list")])]',
+    '//main//header//a[contains(@href, "/in/")] | //main//header//h2 | //*[@role="main"]//header//a[contains(@href, "/in/")] | //*[@role="main"]//header//h2',
 ]
 _GENERIC_LABELS = {"new message", "messaging", "compose", "to", "to:", "write a message", "new group", ""}
+
+
+def _clean_header_candidate(text):
+    t = (text or "").replace("\r", "\n").split("\n")[0].strip()
+    t = re.sub(r"^remove\s+", "", t, flags=re.I)
+    t = re.sub(r"\s+from\s+recipients?$", "", t, flags=re.I)
+    t = re.sub(r"^view\s+(.+?)['’]s\s+profile$", r"\1", t, flags=re.I)
+    t = re.split(r"\s+\b(?:status is|mobile|active)\b", t, maxsplit=1, flags=re.I)[0].strip()
+    return t
 
 
 def _read_header_name(driver):
@@ -334,7 +449,8 @@ def _read_header_name(driver):
         try:
             for el in driver.find_elements(By.XPATH, xp):
                 if el.is_displayed():
-                    t = el.text.strip()
+                    raw = el.text.strip() or (el.get_attribute("aria-label") or "").strip()
+                    t = _clean_header_candidate(raw)
                     if t and t.lower() not in _GENERIC_LABELS and not any(x in t.casefold() for x in ("messaging overlay", "press enter", "list of conversations")):
                         return t
         except Exception:
@@ -379,7 +495,26 @@ def _load_full_history(driver, max_scrolls=80):
         time.sleep(1.3)
 
 
-def _scrape_full_transcript(driver):
+def _scrape_full_transcript(driver, expected_name=None):
+    if expected_name:
+        # A live check must never mix a hidden inbox or another conversation pane.
+        script = r"""
+        const clean=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+        const visible=e=>!!e.getClientRects().length&&!e.closest('[hidden],[aria-hidden="true"]');
+        const lists=[...document.querySelectorAll('.msg-s-message-list-content')].filter(visible);
+        const matching=lists.filter(list=>{const panel=list.closest('.msg-thread,.msg-conversation-container,.msg-overlay-conversation-bubble');return panel&&[...panel.querySelectorAll('.msg-thread__link-to-profile,.msg-entity-lockup__entity-title,.msg-overlay-bubble-header__title,.msg-thread__top-controls a[href*="/in/"]')].some(el=>visible(el)&&clean(el.textContent)===clean(arguments[0]));});
+        const list=matching.length===1?matching[0]:lists.length===1?lists[0]:null;
+        if(!list)return [];
+        let sender='',day='',clock='';const out=[];
+        for(const el of list.querySelectorAll('.msg-s-message-list__time-heading,.msg-s-event-listitem')){
+          if(el.matches('.msg-s-message-list__time-heading')){day=el.innerText.trim();continue;}
+          const name=el.querySelector('.msg-s-message-group__name')?.innerText.trim();if(name)sender=name;
+          const stamp=el.querySelector('.msg-s-message-group__timestamp')?.innerText.trim();if(stamp)clock=stamp;
+          const body=el.querySelector('.msg-s-event-listitem__body');
+          if(body&&visible(body)&&body.innerText.trim())out.push({sender,text:body.innerText.trim(),time:[day,clock].join(' ').trim()});
+        }return out;
+        """
+        return driver.execute_script(script,expected_name) or []
     js = (
         "const items=document.querySelectorAll('.msg-s-event-listitem');"
         "let sender='',day='';const out=[];"
@@ -572,6 +707,9 @@ def index():
 
 @app.route("/scrape", methods=["POST"])
 def scrape():
+    import live_check
+    if live_check.snapshot()['running']:
+        return jsonify(status='error',message='A live recipient check is running.'), 409
     global scrape_thread
     if scrape_thread and scrape_thread.is_alive():
         return jsonify({"status": "already_running"})
@@ -594,6 +732,27 @@ def scrape():
     return jsonify({"status": "started", "total": len(leads)})
 
 
+@app.route('/api/memory/live-check', methods=['GET','POST'])
+def live_recipient_check():
+    import live_check
+    import sys
+    if request.method=='GET':
+        try: after=max(0,int(request.args.get('after',0)))
+        except ValueError: return jsonify(error='Invalid progress cursor'),400
+        return jsonify(live_check.snapshot(after,request.args.get('run_id')))
+    if (automation_thread and automation_thread.is_alive()) or (scrape_thread and scrape_thread.is_alive()):
+        return jsonify(error='Stop the current outreach or scrape before starting a separate live check.'),409
+    try: return jsonify(live_check.start(sys.modules[__name__],request.get_json() or {}))
+    except ValueError as e: return jsonify(error=str(e)),400
+
+
+@app.post('/api/memory/live-check/stop')
+def stop_live_recipient_check():
+    import live_check
+    live_check.stop_event.set()
+    return jsonify(status='stopping')
+
+
 @app.route("/scrape_results")
 def scrape_results_route():
     return jsonify({"status": scrape_status, "results": scrape_results})
@@ -608,6 +767,18 @@ def scrape_stop_route():
 
 @app.route("/start", methods=["POST"])
 def start():
+    if not worker_start_lock.acquire(blocking=False):
+        return jsonify(status='error', message='A batch is already starting.'),409
+    try:
+        return _start_batch()
+    finally:
+        worker_start_lock.release()
+
+
+def _start_batch():
+    import live_check
+    if live_check.snapshot()['running']:
+        return jsonify(status='error',message='Wait for the live recipient check to finish, then review the updated batch.'), 409
     global automation_thread, pause_event, stop_event
     if automation_thread and automation_thread.is_alive():
         return jsonify({"status": "already_running"})
@@ -676,6 +847,7 @@ def start():
     sequence_mode = data.get("sequence_mode", False)    # send all messages as a drip sequence
     seq_gap_min = int(data.get("seq_gap_min", 5))       # min gap between sequence bubbles
     seq_gap_max = int(data.get("seq_gap_max", 12))      # max gap between sequence bubbles
+    fast_live_check = bool(data.get("fast_live_check", False))
     ai_check = data.get("ai_check", True)               # AI conversation state classifier
     daily_cap = int(data.get("daily_cap", 0) or 0)      # max sends per day (0 = unlimited)
 
@@ -702,21 +874,27 @@ def start():
     if not opener_groups and not data.get("followup_only"):
         return jsonify({"status": "error", "message": "Provide at least one opener message."})
 
+    import workflow
+    try:
+        reviewed_rows = workflow.validate_review(data)
+    except ValueError as e:
+        return jsonify(status='error', message=str(e)), 409
+
     leads = list(zip(names, urls))
-    for n, u in leads:
-        memory.remember(u, n)
 
     pause_event.clear()
     stop_event.clear()
     skip_event.clear()
 
     def run_automation():
-        global dm_status_dict
+        global dm_status_dict, run_metrics
+        run_metrics = dict(started_at=time.time(), confirmed_messages=0, total=len(leads))
         dm_status_dict = {str(i): {"name": n, "url": u, "status": "pending", "attempts": 0, "last_msg": "Waiting for this row"} for i, (n, u) in enumerate(leads)}
         driver = None
         try:
             log_queue.put("[INFO] Automation started.")
             options = Options()
+            options.page_load_strategy = "eager"
             options.add_argument("--start-maximized")
             options.add_argument("--no-sandbox")
             options.add_argument("--disable-dev-shm-usage")
@@ -729,6 +907,7 @@ def start():
             def build_and_login():
                 log_queue.put("[INFO] Launching browser (Selenium Manager)...")
                 d = webdriver.Chrome(options=options)
+                d.set_page_load_timeout(25)
                 d.get("https://www.linkedin.com/")
                 set_session_cookie(d, li_at)
                 d.refresh()
@@ -762,10 +941,13 @@ def start():
                 driver.quit()
                 return
             log_queue.put("[PASS] Logged in successfully.")
+            own_name = _detect_own_name(driver)
+            if own_name:
+                log_queue.put(f"[INFO] Logged-in account detected as: '{own_name}'.")
 
             # --- 24/7 controls ---
             sent_count = 0     # leads processed (incl. skips) — drives behavior intervals
-            sent_today = 0     # ACTUAL messages sent today — drives the daily cap
+            sent_today = memory.confirmed_sends_today()  # includes earlier batches
             today = datetime.date.today()
 
             def within_active_hours():
@@ -778,6 +960,16 @@ def start():
 
             for lead_index, (name, url) in enumerate(leads):
                 lead_key = str(lead_index)
+                if lead_index >= 3:
+                    previous=[dm_status_dict[str(i)] for i in range(lead_index-3,lead_index)]
+                    unreadable=all(r.get('status')=='failed' and r.get('last_msg','').startswith(('Conversation did not load','Message box not found','Could not open compose URL')) for r in previous)
+                    if unreadable and lead_index-run_metrics.get('last_auto_pause',-3)>=3:
+                        run_metrics['last_auto_pause']=lead_index
+                        pause_event.set()
+                        log_queue.put('[PAUSED] Three conversations could not load. Check the browser, then Resume; remaining rows are kept.')
+                if not reviewed_rows[lead_index]['eligible']:
+                    dm_status_dict[lead_key].update(status='skip', last_msg=reviewed_rows[lead_index]['reason'])
+                    continue
                 if stop_event.is_set():
                     log_queue.put("[INFO] [STOPPED] Automation stopped.")
                     break
@@ -833,6 +1025,7 @@ def start():
                         log_queue.put(f"[ERROR] Could not restart browser: {e}. Stopping.")
                         break
 
+                run_metrics["current"] = name
                 first_name = name.split()[0] if name.split() else name
                 log_queue.put(f"[ACTION] Starting DM to: {name}")
                 dm_status_dict[lead_key].update(status="pending", attempts=1, last_msg="Opening conversation")
@@ -841,7 +1034,6 @@ def start():
                 try:
                     driver.get(url)
                     log_queue.put(f"[INFO] Opened compose page for {name}.")
-                    time.sleep(random.uniform(3, 5))
                     dismiss_overlays(driver)
                 except Exception as e:
                     log_queue.put(f"[FAIL] Could not open compose URL for {name}: {e}")
@@ -871,130 +1063,107 @@ def start():
                     "write a message", "new group", "",
                 }
 
+                expected_name = reviewed_rows[lead_index].get('matched_name') or name
+
+                def _filter_candidates(raw_list):
+                    cleaned = []
+                    for text in (raw_list or []):
+                        t = _clean_header_candidate(text)
+                        if not t:
+                            continue
+                        if t.lower() in GENERIC_LABELS:
+                            continue
+                        if any(label in t.casefold() for label in ('messaging overlay', 'press enter', 'list of conversations')):
+                            continue
+                        if own_name and _speaker_role(t, name, expected_name, own_name) == 'me':
+                            continue
+                        cleaned.append(t)
+                    return cleaned
+
                 def get_conversation_header_name():
-                    # Read the recipient ONLY from the active conversation's profile card /
-                    # header. We deliberately do NOT look at the recent-chats sidebar
-                    # (msg-conversation-card / conversation list), which is what previously
-                    # caused every lead to "match" whoever was at the top of the inbox.
-                    header_xpaths = [
-                        # Recipient PILL in the "New message" overlay (authoritative for
-                        # existing/long conversations opened via a compose URL).
-                        '//*[contains(@class, "msg") or contains(@class, "compose")]//span[contains(@class, "artdeco-pill__text") and normalize-space()]',
-                        '//span[contains(@class, "artdeco-pill__text") and normalize-space()]',
-                        # The profile card at the top of the open thread (new-message DOM)
-                        '//*[contains(@class, "msg-s-profile-card")]//a[contains(@class, "profile-card-one-to-one__profile-link")]//span[normalize-space()]',
-                        '//*[contains(@class, "msg-s-profile-card")]//*[contains(@class, "artdeco-entity-lockup__title")]//span[contains(@class, "truncate") and normalize-space()]',
-                        '//*[contains(@class, "msg-s-profile-card")]//span[contains(@class, "truncate") and normalize-space()]',
-                        # Compose overlay recipient pill (new-message overlay)
-                        '//*[contains(@class, "msg-connections-typeahead")]//span[contains(@class, "truncate") and normalize-space()]',
-                        # EXISTING-conversation thread header (full page + overlay)
-                        '//*[contains(@class, "msg-overlay-bubble-header__details")]//*[contains(@class, "truncate") and normalize-space()]',
-                        '//*[contains(@class, "msg-overlay-bubble-header__title")]//span[normalize-space()]',
-                        '//*[contains(@class, "msg-overlay-bubble-header__title")]',
-                        '//*[contains(@class, "msg-thread__top-controls")]//a[contains(@href, "/in/")]//span[normalize-space()]',
-                        '//*[contains(@class, "msg-thread")]//h2[contains(@class, "msg-entity-lockup__entity-title")]//span[normalize-space()]',
-                        '//h2[contains(@class, "msg-entity-lockup__entity-title")]',
-                        '//*[contains(@class, "msg-title-bar__title")]//span[normalize-space()]',
-                        '//a[contains(@class, "msg-thread__link-to-profile")]//span[normalize-space()]',
-                        '//*[contains(@class, "msg-thread__link-to-profile")]',
-                    ]
-                    for xp in header_xpaths:
-                        try:
-                            for el in driver.find_elements(By.XPATH, xp):
-                                if el.is_displayed():
-                                    txt = el.text.strip()
-                                    if txt and txt.lower() not in GENERIC_LABELS and not any(x in txt.casefold() for x in ("messaging overlay", "press enter", "list of conversations")):
-                                        return txt
-                        except Exception:
-                            pass
-                    return None
+                    try:
+                        candidates = _filter_candidates(sending_reader.header_candidates(driver))
+                        if not candidates:
+                            xp_name = _read_header_name(driver)
+                            if xp_name:
+                                candidates = _filter_candidates([xp_name])
+                        if not candidates:
+                            # Fallback: inspect same-origin iframes if messaging renders inside one
+                            try:
+                                frames = driver.find_elements(By.TAG_NAME, 'iframe')
+                                for fr in frames[:4]:
+                                    try:
+                                        driver.switch_to.frame(fr)
+                                        fc = _filter_candidates(sending_reader.header_candidates(driver))
+                                        if not fc:
+                                            xp_name = _read_header_name(driver)
+                                            if xp_name:
+                                                fc = _filter_candidates([xp_name])
+                                        if fc:
+                                            candidates = fc
+                                            break
+                                    except Exception:
+                                        pass
+                                    finally:
+                                        try:
+                                            driver.switch_to.default_content()
+                                        except Exception:
+                                            pass
+                            except Exception:
+                                pass
+                        return next(
+                            (text for text in candidates if _recipient_names_match(expected_name, text) or _recipient_names_match(name, text)),
+                            candidates[0] if candidates else None
+                        )
+                    except Exception:
+                        return None
 
                 def names_match(expected, found):
-                    return _names_match_simple(expected, found)
+                    return _recipient_names_match(expected, found)
 
                 header_name = None
-                for _ in range(20):  # up to ~20s for the thread header to render
+                for _ in range(75):  # poll promptly; allow up to 15s for a slow page
                     if stop_event.is_set():
                         break
                     header_name = get_conversation_header_name()
-                    if header_name and names_match(name, header_name):
+                    if header_name and (names_match(expected_name, header_name) or names_match(name, header_name)):
                         break
-                    time.sleep(1)
+                    stop_event.wait(.2)
 
                 if not header_name and not stop_event.is_set():
                     log_queue.put(f"[RETRY] Recipient header not ready for {name}; reopening the conversation once.")
                     driver.get(url)
-                    for _ in range(12):
+                    dismiss_overlays(driver)
+                    for _ in range(50):
                         if stop_event.is_set():
                             break
                         header_name = get_conversation_header_name()
-                        if header_name and names_match(name, header_name):
+                        if header_name and (names_match(expected_name, header_name) or names_match(name, header_name)):
                             break
-                        time.sleep(1)
+                        stop_event.wait(.2)
                 if header_name:
                     log_queue.put(f"[INFO] Chat header read as: '{header_name}'.")
 
-                # Word-overlap helper — detects whether a SPECIFIC planned message is
-                # already in the thread (name-insertion & formatting tolerant).
-                STOPWORDS = {
-                    "the", "and", "you", "your", "for", "are", "can", "with", "that",
-                    "this", "have", "has", "had", "got", "but", "not", "out", "get",
-                    "was", "its", "our", "from", "they", "them", "what", "who", "how",
-                    "will", "would", "just", "all", "any", "into", "than", "then",
-                    "there", "here", "their", "his", "her", "she", "him", "are", "i'm",
-                    "im", "ive", "dont", "wanna", "well", "look", "hey", "hello", "hi",
-                }
-
-                def _content_words(t):
-                    t = re.sub(r"\[name\]", " ", t, flags=re.IGNORECASE)
-                    t = re.sub(r"[^a-z0-9 ]", " ", t.lower())
-                    return {w for w in t.split() if len(w) > 2 and w not in STOPWORDS}
-
-                def get_thread_text(wait=6):
-                    deadline = time.time() + wait
-                    while time.time() < deadline:
-                        try:
-                            bubbles = driver.find_elements(
-                                By.XPATH,
-                                '//*[contains(@class, "msg-s-event-listitem") or contains(@class, "msg-s-message-list__event")]'
-                            )
-                            visible = [b.text for b in bubbles if b.is_displayed() and b.text.strip()]
-                            if visible:
-                                return " ".join(visible)
-                        except Exception:
-                            pass
-                        time.sleep(0.5)
-                    return ""
-
-                thread_text = get_thread_text()
-
                 def already_in_thread(texts):
-                    tw_thread = _content_words(thread_text)
-                    if not tw_thread:
-                        return False
-                    for t in texts:
-                        tw = _content_words(t)
-                        if len(tw) >= 4 and len(tw & tw_thread) / len(tw) >= 0.7:
-                            return True
-                    return False
+                    normalize = lambda value: ' '.join((value or '').split())
+                    outgoing_texts = {
+                        normalize(m.get('text'))
+                        for m in transcript
+                        if _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction')) == 'me'
+                    }
+                    return any(normalize(text) in outgoing_texts for text in texts)
 
                 # Structured transcript (who said what), read straight from the DOM,
                 # for the AI gatekeeper. "sender" persists across grouped bubbles.
-                def get_transcript():
-                    try:
-                        js = (
-                            "const items=document.querySelectorAll('.msg-s-event-listitem');"
-                            "let sender='';const out=[];"
-                            "items.forEach(it=>{"
-                            "const n=it.querySelector('.msg-s-message-group__name');"
-                            "if(n&&n.innerText.trim())sender=n.innerText.trim();"
-                            "const b=it.querySelector('.msg-s-event-listitem__body');"
-                            "if(b&&b.innerText.trim())out.push({sender:sender,text:b.innerText.trim()});"
-                            "});return out;"
-                        )
-                        return driver.execute_script(js) or []
-                    except Exception:
-                        return None
+                reader_diagnostics = {}
+
+                def get_transcript(final=False):
+                    return sending_reader.read(
+                        driver, header_name or name, stop_event,
+                        timeout=4 if final else 15,
+                        diagnostics=reader_diagnostics,
+                        empty_settle=0 if final else 2,
+                    )
 
                 def conversation_seen():
                     try:
@@ -1003,65 +1172,161 @@ def start():
                         return False
 
                 # --- Name safety: only send when the recipient is positively confirmed. ---
-                name_confirmed = bool(header_name) and names_match(name, header_name)
+                name_confirmed = bool(header_name) and (names_match(expected_name, header_name) or names_match(name, header_name))
+                if urlparse(url).path.startswith('/messaging/thread/') and urlparse(driver.current_url).path.rstrip('/') != urlparse(url).path.rstrip('/'):
+                    dm_status_dict[lead_key].update(status='failed',last_msg='LinkedIn opened a different thread; check this recipient link')
+                    continue
                 if header_name and not name_confirmed:
                     log_queue.put(f"[FAIL] NAME MISMATCH for '{name}': chat opened to '{header_name}'. Skipping to avoid messaging the wrong person.")
                     dm_status_dict[lead_key]["status"] = "failed"
                     dm_status_dict[lead_key]["last_msg"] = f"Name mismatch: expected '{name}', chat shows '{header_name}'"
                     continue
                 if not name_confirmed:
-                    log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}'). Skipping (not sending to be safe).")
+                    diag = sending_reader.diagnose(driver)
+                    log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}'). Skipping (not sending to be safe). [DIAG: {diag}]")
                     dm_status_dict[lead_key]["status"] = "failed"
                     dm_status_dict[lead_key]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}')"
                     continue
                 log_queue.put(f"[VERIFY] Recipient confirmed: '{header_name}' matches '{name}'.")
 
-                # --- Classify the conversation state: new / no_reply / replied ---
+                # --- Classify the conversation state: new / no_reply / replied / existing_convo ---
                 transcript = get_transcript()
                 if transcript is None:
-                    log_queue.put(f"[FAIL] Could not read {name}'s conversation; skipping.")
+                    log_queue.put(f"[FAIL] {name}: {reader_diagnostics.get('reason', 'Conversation did not load')}; no message sent.")
                     dm_status_dict[lead_key].update(status="failed", last_msg="Conversation did not load; retry this row")
                     continue
+                if not transcript and data.get("followup_only"):
+                    log_queue.put(f"[SKIP] {name}: Follow-up expected, but live chat has no prior messages.")
+                    dm_status_dict[lead_key].update(status="skip", last_msg="Follow-up expected, but live chat is empty")
+                    continue
                 try:
-                    active_profile_url = driver.execute_script("return document.querySelector('.msg-thread__top-controls a[href*=\"/in/\"], .msg-s-profile-card a[href*=\"/in/\"], .msg-overlay-bubble-header__details a[href*=\"/in/\"]')?.href || null")
+                    active_profile_url = driver.execute_script("return document.querySelector('.msg-thread__top-controls a[href*=\"/in/\"], .msg-s-profile-card a[href*=\"/in/\"], .msg-overlay-bubble-header__details a[href*=\"/in/\"], [id^=\"messengerheader_\"] a[href*=\"/in/\"], main header a[href*=\"/in/\"]')?.href || null")
                 except Exception:
                     active_profile_url = None
-                memory.observe(url, header_name or name, transcript, active_profile_url)
-                if memory.blocked(url):
-                    log_queue.put(f"[SKIP] {name}: reply, opt-out or uncertain conversation in local memory.")
-                    dm_status_dict[lead_key]["status"] = "skip"
-                    dm_status_dict[lead_key]["last_msg"] = "Local memory: replied, opted out, or uncertain sender identity"
+                # Bind the already-open, verified recipient to its selected inbox row.
+                try:
+                    preview_keys = driver.execute_script(r"""
+                    const rows=[...document.querySelectorAll('.msg-conversation-listitem--active,.msg-conversations-container__convo-item-link--active,[aria-current="true"]')];
+                    const expected=arguments[0].trim().toLowerCase();
+                    const keys=[];
+                    for(const el of rows){
+                      const row=el.closest('.msg-conversation-listitem,li')||el;
+                      const title=row.querySelector('.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,h3');
+                      const name=title?.textContent.trim().replace(/\s+/g,' ');
+                      if(!name||name.toLowerCase()!==expected)continue;
+                      const image=row.querySelector('img');let avatar='';try{avatar=new URL(image.src).pathname;}catch{}
+                      const urn=row.getAttribute('data-conversation-urn')||row.getAttribute('data-entity-urn');
+                      if(urn)keys.push(urn);if(avatar)keys.push([name,avatar].join('|'));
+                    }return keys;
+                    """, header_name or name)
+                except Exception:
+                    preview_keys = []
+
+                # Enrich transcript directions accurately using own_name and verified header_name
+                enriched_for_memory = []
+                any_reactions = False
+                for m in transcript:
+                    role = _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction'))
+                    m_dir = 'outbound' if role == 'me' else ('inbound' if role == 'lead' else 'unknown')
+                    m_copy = dict(m, direction=m_dir)
+                    enriched_for_memory.append(m_copy)
+                    if m.get('reactions'):
+                        any_reactions = True
+                        enriched_for_memory.append({
+                            'sender': header_name or name,
+                            'text': '[Reaction: ' + ', '.join(str(x) for x in m['reactions']) + ']',
+                            'direction': 'inbound',
+                        })
+
+                memory.observe(url, header_name or name, enriched_for_memory, active_profile_url, source_url=driver.current_url, preview={'preview_keys': preview_keys, 'name_source': 'verified_header'})
+                live_state = memory.outreach_state(url, header_name or name)
+                if live_state in ('replied', 'dnc'):
+                    log_queue.put(f"[SKIP] {name}: reply, reaction, or opt-out detected — leaving it alone.")
+                    dm_status_dict[lead_key]["status"] = "reply" if live_state == "replied" else "skip"
+                    dm_status_dict[lead_key]["last_msg"] = "Reply, reaction, or existing conversation — not sending"
                     continue
 
+                any_lead_msg = any(
+                    _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction')) == 'lead'
+                    for m in transcript
+                )
+                any_unknown_msg = any(
+                    _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction')) == 'unknown'
+                    for m in transcript
+                )
+                all_me_msgs = bool(transcript) and all(
+                    _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction')) == 'me'
+                    for m in transcript
+                )
+
                 def heuristic_state():
-                    lead_msgs = [m for m in transcript if _names_match_simple(name, m.get("sender", ""))]
-                    my_msgs = [m for m in transcript if not _names_match_simple(name, m.get("sender", ""))]
-                    if lead_msgs:
+                    if not transcript:
+                        return "new"
+                    if any_reactions or any_lead_msg:
                         return "replied"
-                    if my_msgs:
+                    if any_unknown_msg:
+                        return "needs_check"
+                    if all_me_msgs:
                         return "no_reply"
-                    return "new"
+                    return "needs_check"
 
                 if not transcript:
                     state, reason = "new", "no prior messages"
-                elif ai_check:
+                elif any_reactions:
+                    state, reason = "replied", "lead reacted to a message — no follow-up sent"
+                elif any_lead_msg:
+                    state, reason = "existing_convo", "conversation already has message(s) from the lead"
+                elif ai_check and GEMINI_MODELS:
                     log_queue.put(f"[AI] Reading {name}'s conversation ({len(transcript)} messages)...")
-                    state, reason = ai_classify_state(name, transcript, conversation_seen(), known_pitches)
+                    state, reason = ai_classify_state(
+                        name, transcript, conversation_seen(), known_pitches,
+                        header_name=header_name or "", own_name=own_name or ""
+                    )
                     if state is None:
-                        state, reason = heuristic_state(), "AI unavailable — used heuristic"
+                        state, reason = heuristic_state(), "AI unavailable — used strict safety check"
+                elif fast_live_check:
+                    state, reason = memory.outreach_state(url, header_name or name), "Live conversation evidence; no AI call"
+                    if state == 'needs_check':
+                        state = heuristic_state()
+                        reason = "needs_check resolved strictly from live transcript"
                 else:
-                    state, reason = heuristic_state(), "AI off — used heuristic"
+                    state, reason = heuristic_state(), "AI off — used strict safety check"
+
+                # Hard post-AI safety guards: AI can restrict sending, never override real messages/reactions!
+                if any_reactions and state not in ("replied", "dnc", "existing_convo"):
+                    state, reason = "replied", "Reaction detected — automatic follow-up blocked"
+                if any_lead_msg and state in ("new", "no_reply"):
+                    state, reason = "existing_convo", "Lead message(s) present — automatic sending blocked"
+                if transcript and state == "new":
+                    state, reason = "existing_convo", "Non-empty conversation cannot be treated as new"
+                protected_state = memory.outreach_state(url, header_name or name)
+                if protected_state in ('replied', 'dnc'):
+                    state, reason = protected_state, 'Verified opt-out or reply in local memory'
+                if state not in ('new', 'no_reply', 'replied', 'existing_convo'):
+                    if not transcript:
+                        state, reason = 'new', 'no prior messages in live chat'
+                    else:
+                        log_queue.put(f"[SKIP] {name}: uncertain speaker/state ({reason}); not sending to be safe.")
+                        dm_status_dict[lead_key].update(status='skip', last_msg='Conversation needs review; automatic sending blocked')
+                        continue
 
                 log_queue.put(f"[AI] {name} → {state.upper()} ({reason})")
 
                 # --- ROUTE by state ---
-                # replied  -> leave it alone, flag it.
-                # no_reply -> send the FOLLOW-UP (if configured), else skip.
-                # new      -> send the OPENER.
+                # replied / existing_convo -> leave it alone, never send opener or follow-up.
+                # no_reply                 -> send the FOLLOW-UP (if configured), else skip.
+                # new                      -> send the OPENER.
                 if state == "replied":
-                    log_queue.put(f"[REPLY] {name} already replied — leaving it alone.")
+                    log_queue.put(f"[REPLY] {name} already replied or reacted — leaving it alone.")
                     dm_status_dict[lead_key]["status"] = "reply"
-                    dm_status_dict[lead_key]["last_msg"] = f"Replied — left alone: {reason}"
+                    dm_status_dict[lead_key]["last_msg"] = f"Replied/reacted — left alone: {reason}"
+                    sent_count += 1
+                    continue
+
+                if state == "existing_convo":
+                    log_queue.put(f"[SKIP] {name}: existing or inbound-first conversation ({reason}) — not sending.")
+                    dm_status_dict[lead_key]["status"] = "skip"
+                    dm_status_dict[lead_key]["last_msg"] = f"Existing conversation — left alone: {reason}"
                     sent_count += 1
                     continue
 
@@ -1077,20 +1342,27 @@ def start():
                         dm_status_dict[lead_key]["last_msg"] = "No reply, but no follow-up message set"
                         sent_count += 1
                         continue
-                    chosen_group = random.choice(followup_groups)
                     kind = "follow-up"
+                    chosen_group = followup_groups[lead_index % len(followup_groups)]
                 else:
-                    chosen_group = random.choice(opener_groups)
+                    if not opener_groups:
+                        log_queue.put(f"[INFO] {name}: new conversation — no opener configured, skipping.")
+                        dm_status_dict[lead_key]["status"] = "skip"
+                        dm_status_dict[lead_key]["last_msg"] = "New conversation, but no opener message set"
+                        sent_count += 1
+                        continue
                     kind = "opener"
+                    chosen_group = opener_groups[lead_index % len(opener_groups)]
 
-                outgoing = list(chosen_group) if sequence_mode else [chosen_group[0]]
-                personalized_out = [re.sub(r"\[name\]", first_name, t, flags=re.IGNORECASE) for t in outgoing]
+                bubbles = chosen_group if sequence_mode else chosen_group[:1]
+                personalized_out = [re.sub(r'\[name\]', lambda _: name.split()[0], m, flags=re.I) for m in bubbles]
+                outgoing = list(personalized_out)
 
                 # Message-level double-send guard: never resend a bubble already in the thread.
                 if already_in_thread(personalized_out):
                     log_queue.put(f"[INFO] This {kind} is already in {name}'s thread — skipping (no duplicate).")
-                    dm_status_dict[lead_key]["status"] = "sent"
-                    dm_status_dict[lead_key]["last_msg"] = f"This {kind} already sent"
+                    dm_status_dict[lead_key]["status"] = "skip"
+                    dm_status_dict[lead_key]["last_msg"] = f"This {kind} already sent; duplicate skipped"
                     sent_count += 1
                     continue
 
@@ -1098,14 +1370,21 @@ def start():
 
                 # 3. Find the message box
                 def find_msg_box():
-                    box = wait_and_find(driver, By.XPATH, '//div[@role="textbox" and @contenteditable="true"]', timeout=3)
-                    if box:
-                        return box
-                    box = wait_and_find(driver, By.XPATH, '//div[contains(@aria-label, "Write a message")]', timeout=3)
-                    if box:
-                        return box
-                    box = wait_and_find(driver, By.XPATH, '//div[contains(@class, "msg-form__contenteditable")]', timeout=3)
-                    return box
+                    try:
+                        ed = sending_reader.find_editor(driver, header_name or name)
+                        if ed and ed.is_displayed():
+                            return ed
+                    except Exception:
+                        pass
+                    for xp in [
+                        '//div[@role="textbox" and @contenteditable="true"]',
+                        '//div[contains(@aria-label, "Write a message") and @contenteditable="true"]',
+                        '//div[contains(@class, "msg-form__contenteditable")]',
+                    ]:
+                        box = wait_and_find(driver, By.XPATH, xp, timeout=2)
+                        if box:
+                            return box
+                    return None
 
                 msg_box = find_msg_box()
                 if not msg_box:
@@ -1117,28 +1396,71 @@ def start():
                 def send_one_message(text, review_seconds):
                     """Paste -> optional review window -> send -> verify.
                     Returns 'sent', 'skipped' (user aborted), or 'failed'."""
-                    personalized = re.sub(r"\[name\]", first_name, text, flags=re.IGNORECASE)
-                    verify_snippet = personalized.strip()[:60].lower()
+                    nonlocal sent_today
+                    personalized = text
+                    verify_snippet = ' '.join(personalized.split()).lower()[:60]
 
                     def message_in_thread():
                         try:
                             bubbles = driver.find_elements(
                                 By.XPATH,
-                                '//*[contains(@class, "msg-s-event-listitem") or contains(@class, "msg-s-message-list__event")]'
+                                '//*[contains(@class, "msg-s-event-listitem") or contains(@class, "msg-s-message-list__event") or @data-event-urn or contains(@data-view-name, "message-item") or (@role="listitem" and ancestor::*[@role="list" and (contains(@data-testid,"MessageList") or contains(@componentkey,"MessageList"))])]'
                             )
                             for b in bubbles:
                                 try:
-                                    if verify_snippet and verify_snippet in b.text.lower():
+                                    b_norm = ' '.join((b.text or '').split()).lower()
+                                    if verify_snippet and verify_snippet in b_norm:
                                         return True
                                 except Exception:
                                     pass
                         except Exception:
                             pass
+                        try:
+                            live_msgs = sending_reader.read(driver, header_name or name, stop_event, timeout=1, empty_settle=0) or []
+                            for lm in live_msgs:
+                                if verify_snippet and verify_snippet in ' '.join((lm.get('text') or '').split()).lower():
+                                    return True
+                        except Exception:
+                            pass
                         return False
 
+                    def editor_has_text(box_el):
+                        try:
+                            cur = driver.execute_script("return arguments[0].innerText || arguments[0].textContent || '';", box_el) or ""
+                            cur_norm = ' '.join(cur.split()).lower()
+                            return bool(verify_snippet and verify_snippet[:25] in cur_norm)
+                        except Exception:
+                            return False
+
+                    def editor_is_empty(box_el):
+                        try:
+                            cur = driver.execute_script("return arguments[0].innerText || arguments[0].textContent || '';", box_el) or ""
+                            return not cur.strip()
+                        except Exception:
+                            return False
+
+                    def editor_text(box_el):
+                        try:
+                            return driver.execute_script("return arguments[0].innerText || arguments[0].textContent || '';", box_el) or ""
+                        except Exception:
+                            return ""
+
+                    def editor_has_full_text(box_el):
+                        want = ' '.join(personalized.split()).lower()
+                        return bool(want and want in ' '.join(editor_text(box_el).split()).lower())
+
+                    def type_message(box_el, text):
+                        # Clipboard paste makes LinkedIn collapse blank lines, so a
+                        # two-paragraph message arrives as one. Type line by line
+                        # with Shift+Enter instead, which keeps the empty line.
+                        lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+                        for line_index, line in enumerate(lines):
+                            if line:
+                                box_el.send_keys(line)
+                            if line_index < len(lines) - 1:
+                                box_el.send_keys(Keys.SHIFT, Keys.ENTER)
+
                     for attempt in range(3):
-                        if stop_event.is_set() or skip_event.is_set():
-                            return 'skipped'
                         try:
                             # DOUBLE-SEND GUARD: if a previous attempt actually landed
                             # (verification merely lagged), never paste/send again.
@@ -1150,12 +1472,45 @@ def start():
                                 log_queue.put(f"[WARN] Message box missing for {name} (attempt {attempt+1}), retrying.")
                                 time.sleep(1)
                                 continue
-                            box.click()
-                            time.sleep(0.5)
-                            pyperclip.copy(personalized)
-                            box.send_keys(Keys.CONTROL, 'v')
+                            if not editor_has_text(box):
+                                try:
+                                    box.click()
+                                except Exception:
+                                    driver.execute_script("arguments[0].focus(); arguments[0].click();", box)
+                                time.sleep(0.4)
+                                multiline = '\n' in personalized.replace('\r\n', '\n').replace('\r', '\n')
+                                if multiline:
+                                    # Preserve paragraph breaks exactly as written.
+                                    try:
+                                        type_message(box, personalized)
+                                        time.sleep(0.4)
+                                    except Exception:
+                                        pass
+                                if not editor_has_full_text(box):
+                                    if multiline:
+                                        try:
+                                            box.send_keys(Keys.CONTROL, 'a')
+                                            box.send_keys(Keys.DELETE)
+                                        except Exception:
+                                            pass
+                                    pyperclip.copy(personalized)
+                                    box.send_keys(Keys.CONTROL, 'v')
+                                    time.sleep(0.4)
+                                if not editor_has_full_text(box):
+                                    driver.execute_script("arguments[0].focus();", box)
+                                    ActionChains(driver).click(box).key_down(Keys.CONTROL).send_keys('v').key_up(Keys.CONTROL).perform()
+                                    time.sleep(0.4)
+                                if not editor_has_full_text(box):
+                                    # Last resort: type the whole message line by line.
+                                    try:
+                                        box.send_keys(Keys.CONTROL, 'a')
+                                        box.send_keys(Keys.DELETE)
+                                    except Exception:
+                                        pass
+                                    type_message(box, personalized)
+                                    time.sleep(0.3)
                             log_queue.put(f"[PASS] Pasted message for {name} (attempt {attempt+1})")
-                            time.sleep(1)
+                            time.sleep(0.6)
 
                             # Review window (only on the first attempt of this message)
                             review_wait = review_seconds if attempt == 0 else 0
@@ -1165,7 +1520,6 @@ def start():
                             aborted = False
                             while waited < review_wait:
                                 if stop_event.is_set():
-                                    aborted = True
                                     break
                                 if skip_event.is_set():
                                     aborted = True
@@ -1174,7 +1528,7 @@ def start():
                                     time.sleep(0.5)
                                 time.sleep(0.5)
                                 waited += 0.5
-                            if aborted or stop_event.is_set() or skip_event.is_set():
+                            if aborted:
                                 skip_event.clear()
                                 log_queue.put(f"[SKIP] Aborted send to {name} by user.")
                                 try:
@@ -1184,40 +1538,32 @@ def start():
                                     pass
                                 return 'skipped'
 
-                            # Send: try the Send button, fall back to Enter
+                            # Send: try recipient-scoped Send button, then XPaths, then Enter
                             send_btn = None
-                            for xp in [
-                                '//button[contains(@class, "msg-form__send-button")]',
-                                '//button[normalize-space(text())="Send"]',
-                            ]:
-                                try:
-                                    b = driver.find_element(By.XPATH, xp)
-                                    if b.is_displayed() and b.is_enabled():
-                                        send_btn = b
-                                        break
-                                except Exception:
-                                    pass
-                            while pause_event.is_set() and not stop_event.is_set():
-                                time.sleep(0.1)
-                            if stop_event.is_set() or skip_event.is_set():
-                                box.send_keys(Keys.CONTROL, 'a')
-                                box.send_keys(Keys.DELETE)
-                                return 'skipped'
-                            fresh_transcript = get_transcript()
-                            if fresh_transcript is None:
-                                return 'skipped'
-                            memory.observe(url, header_name or name, fresh_transcript)
-                            if memory.blocked(url):
-                                box.send_keys(Keys.CONTROL, 'a')
-                                box.send_keys(Keys.DELETE)
-                                dm_status_dict[lead_key]['last_msg'] = 'New reply, opt-out or uncertain sender detected immediately before Send'
-                                return 'protected'
-                            if stop_event.is_set() or skip_event.is_set():
-                                box.send_keys(Keys.CONTROL, 'a')
-                                box.send_keys(Keys.DELETE)
-                                return 'skipped'
+                            try:
+                                sb = sending_reader.find_send_button(driver, header_name or name)
+                                if sb and sb.is_displayed() and sb.is_enabled():
+                                    send_btn = sb
+                            except Exception:
+                                pass
+                            if not send_btn:
+                                for xp in [
+                                    '//button[contains(@class, "msg-form__send-button")]',
+                                    '//button[@type="submit" and (normalize-space(.)="Send" or contains(@aria-label, "Send"))]',
+                                    '//button[normalize-space(text())="Send"]',
+                                ]:
+                                    try:
+                                        b = driver.find_element(By.XPATH, xp)
+                                        if b.is_displayed() and b.is_enabled():
+                                            send_btn = b
+                                            break
+                                    except Exception:
+                                        pass
                             if send_btn:
-                                send_btn.click()
+                                try:
+                                    send_btn.click()
+                                except Exception:
+                                    driver.execute_script("arguments[0].click();", send_btn)
                             else:
                                 box.send_keys(Keys.ENTER)
                             log_queue.put(f"[INFO] Send triggered for {name} (attempt {attempt+1}), verifying...")
@@ -1230,16 +1576,38 @@ def start():
                                 time.sleep(0.5)
 
                             if confirmed:
-                                memory.mark_sent(url)
+                                try:
+                                    memory.mark_sent(url, text=personalized, name=header_name or name, source_url=driver.current_url)
+                                except Exception:
+                                    pass
+                                sent_today += 1
+                                run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
                                 log_queue.put(f"[VERIFY] Message confirmed sent to {name}")
                                 return 'sent'
                             else:
+                                # DOUBLE-SEND PROTECTION: If the editor cleared after Send, LinkedIn likely
+                                # accepted the message; NEVER re-paste and risk sending duplicates.
+                                cur_box = find_msg_box()
+                                if cur_box and editor_is_empty(cur_box):
+                                    time.sleep(2)
+                                    if message_in_thread():
+                                        try:
+                                            memory.mark_sent(url, text=personalized, name=header_name or name, source_url=driver.current_url)
+                                        except Exception:
+                                            pass
+                                        sent_today += 1
+                                        run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
+                                        log_queue.put(f"[VERIFY] Message confirmed sent to {name}")
+                                        return 'sent'
+                                    log_queue.put(f"[WARN] Send cleared editor for {name}; NOT retrying to avoid duplicate messages.")
+                                    dm_status_dict[lead_key]["last_msg"] = "Send cleared editor; check LinkedIn to confirm delivery (no retry to avoid duplicate)"
+                                    return 'uncertain'
                                 log_queue.put(f"[WARN] Message NOT confirmed in thread for {name} (attempt {attempt+1}), retrying.")
-                                dm_status_dict[lead_key]["attempts"] += 1
+                                dm_status_dict[lead_key]["attempts"] = dm_status_dict[lead_key].get("attempts", 0) + 1
                                 time.sleep(1)
                         except Exception as e:
                             log_queue.put(f"[FAIL] Could not send to {name} (attempt {attempt+1}): {e}")
-                            dm_status_dict[lead_key]["attempts"] += 1
+                            dm_status_dict[lead_key]["attempts"] = dm_status_dict[lead_key].get("attempts", 0) + 1
                             dm_status_dict[lead_key]["last_msg"] = str(e)
                             time.sleep(1)
                     return 'failed'
@@ -1252,22 +1620,30 @@ def start():
                 for i, text in enumerate(outgoing):
                     if stop_event.is_set():
                         break
+                    if daily_cap > 0 and sent_today >= daily_cap:
+                        dm_status_dict[lead_key]['last_msg']='Daily message cap reached; remaining sequence messages held'
+                        break
                     if total_out > 1:
                         log_queue.put(f"[INFO] Sending message {i+1}/{total_out} to {name}.")
                     # Review window only before the very first message.
                     result = send_one_message(text, pre_send_wait if i == 0 else 0)
 
+                    if result == 'uncertain':
+                        dm_status_dict[lead_key]['status'] = 'uncertain'
+                        break
                     if result in ('skipped', 'protected'):
                         user_skipped = True
                         dm_status_dict[lead_key]["status"] = "skip"
-                        if result == "skipped":
+                        if result == "skipped" and not dm_status_dict[lead_key].get("last_msg"):
                             dm_status_dict[lead_key]["last_msg"] = "Stopped or skipped by user during review window."
                         break
                     if result == 'failed':
                         if i == 0:
                             failed_first = True
                             break
-                        log_queue.put(f"[WARN] Follow-up message {i+1}/{total_out} not sent to {name}.")
+                        dm_status_dict[lead_key]["status"] = "failed"
+                        dm_status_dict[lead_key]["last_msg"] = "Sequence stopped after a message could not be prepared"
+                        break
                     else:
                         sent_any = True
                         dm_status_dict[lead_key]["status"] = "sent"
@@ -1301,9 +1677,8 @@ def start():
 
                 sent_count += 1
                 if sent_any:
-                    sent_today += 1
                     if daily_cap > 0:
-                        log_queue.put(f"[INFO] Daily progress: {sent_today}/{daily_cap} sent today.")
+                        log_queue.put(f"[INFO] Daily progress: {sent_today}/{daily_cap} messages sent today.")
 
                 # --- Human-like / safety behaviors between leads ---
                 if do_session_refresh and sent_count % SESSION_REFRESH_EVERY == 0:
@@ -1319,7 +1694,7 @@ def start():
                     scroll_feed(driver)
 
                 # Wait min_wait-max_wait seconds before next DM
-                wait_time = random.randint(min_wait, max_wait)
+                wait_time = random.randint(min_wait, max_wait) if sent_any and lead_index < len(leads) - 1 else 0
                 log_queue.put(f"[INFO] Waiting {wait_time} seconds before next DM...")
                 for _ in range(wait_time):
                     if stop_event.is_set():
@@ -1329,10 +1704,12 @@ def start():
                         time.sleep(0.5)
                     time.sleep(1)
 
-            log_queue.put("[DONE] All DMs processed.")
+            run_metrics["finished_at"] = time.time()
+            log_queue.put("[STOPPED] Outreach stopped." if stop_event.is_set() else "[DONE] All DMs processed.")
             driver.quit()
             log_queue.put("[INFO] Browser closed.")
         except Exception as e:
+            run_metrics['finished_at'] = time.time()
             log_queue.put(f"[ERROR] Unhandled exception: {e}\n{traceback.format_exc()}")
             try:
                 if driver:
@@ -1340,6 +1717,8 @@ def start():
             except Exception:
                 pass
             log_queue.put("[INFO] Browser closed due to error.")
+        finally:
+            run_metrics.setdefault('finished_at',time.time())
 
     automation_thread = threading.Thread(target=run_automation)
     automation_thread.start()
@@ -1393,17 +1772,33 @@ def reset():
 
 @app.get("/run_status")
 def run_status():
-    return jsonify(rows=dm_status_dict, running=bool(automation_thread and automation_thread.is_alive()))
+    running = bool(automation_thread and automation_thread.is_alive())
+    rows = {key:dict(row) for key,row in dm_status_dict.copy().items()}
+    counts = {status:sum(r.get('status') == status for r in rows.values()) for status in ('sent','reply','skip','failed','uncertain','pending')}
+    started = run_metrics.get('started_at', 0)
+    elapsed = max(0,(run_metrics.get('finished_at') or time.time()) - started) if started else 0
+    confirmed = run_metrics.get('confirmed_messages', 0)
+    processed = sum(v for k,v in counts.items() if k != 'pending')
+    rate = confirmed * 3600 / elapsed if elapsed >= 10 else 0
+    eta = counts['pending'] * elapsed / processed if processed and running else None
+    return jsonify(rows=rows, running=running, paused=pause_event.is_set(), counts=counts,
+        metrics=dict(current=run_metrics.get("current", "") if running else "", elapsed_seconds=round(elapsed), confirmed_messages=confirmed, messages_per_hour=round(rate), remaining_seconds=round(eta) if eta is not None else None))
 
 
 @app.route("/logs")
 def logs():
     out = []
-    while not log_queue.empty():
-        line = log_queue.get()
+    while True:
+        try: line = log_queue.get_nowait()
+        except queue.Empty: break
         if should_log(str(line)):
             out.append(line)
     return jsonify(out)
+
+
+@app.get('/console_state')
+def console_state():
+    return jsonify(logs=logs().get_json(), **run_status().get_json())
 
 
 @app.route("/download_logs")

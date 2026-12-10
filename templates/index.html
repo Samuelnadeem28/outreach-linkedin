@@ -199,7 +199,7 @@
   @keyframes pop{0%{transform:scale(1);}40%{transform:scale(1.4);}100%{transform:scale(1);}}
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
-<link rel="stylesheet" href="/static/console.css">
+<link rel="stylesheet" href="/static/console.css"><link rel="stylesheet" href="/static/workflow.css?v=dashboard-291">
 </head>
 <body>
 <form id="dmForm">
@@ -221,7 +221,7 @@
     </nav>
     <div class="side-foot">
       <div class="statusline" id="statusline"><span class="sd"></span> <span id="stateDisplay">Idle</span> <span class="cd">Next <span id="countdown2">-</span>s</span></div>
-      <button type="button" class="go" id="startBtn"><span data-ico="play"></span> Start outreach</button>
+      <button type="button" class="go" id="startBtn"><span data-ico="play"></span> Review outreach</button>
       <div class="ctrls">
         <button type="button" class="cbtn" id="pauseBtn" title="Pause"><span data-ico="pause"></span></button>
         <button type="button" class="cbtn" id="resumeBtn" title="Resume" style="display:none;"><span data-ico="play"></span></button>
@@ -239,24 +239,25 @@
       <button type="button" id="activityToggle" class="sk-button" aria-expanded="false" aria-controls="runActivity">Run activity</button><div class="date"><div style="text-align:center;"><div class="d" id="dnum">–</div><div class="m" id="dmon">Today</div></div></div>
     </div>
 
-    <section class="view on" id="view-setup">
+    <section class="view on" id="view-setup"><div class="flow-heading"><div><span class="eyebrow">PREPARE OUTREACH / 01</span><h2>Choose your people</h2><p>Start with a focused list of recipients.</p></div><button type="button" class="sk-button" data-go-view="messages">Next: write messages →</button></div>
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="key"></span><div><h3>Session &amp; Targets</h3><p>Your li_at cookie and the people you're reaching out to.</p></div></div>
-        <label class="lbl" for="li_at">li_at Session Cookie</label>
+        <div class="card-h"><span class="ic" data-ico="key"></span><div><h3>Who would you like to reach?</h3><p>Add your recipients, then prepare the messages you want to send.</p></div></div>
+        <details class="session-settings"><summary>LinkedIn session <span>Connection settings</span></summary>        <label class="lbl" for="li_at">li_at Session Cookie</label>
         <input class="inp" id="li_at" type="password" autocomplete="off" required placeholder="Paste your li_at cookie value" style="margin-bottom:16px;">
+</details>
         <div class="row2">
           <div><label class="lbl" for="names">Names <span class="hint">(one per line)</span></label>
             <textarea class="inp" id="names" rows="8" required placeholder="John Smith&#10;Jane Doe"></textarea></div>
           <div><label class="lbl" for="urls">Compose URLs <span class="hint">(one per line)</span></label>
             <textarea class="inp" id="urls" rows="8" required placeholder="https://www.linkedin.com/messaging/compose/?..."></textarea></div>
         </div>
-        <p class="hint" style="margin:10px 0 0;">Row N in Names pairs with row N in URLs. Counts must match.</p>
+        <p class="hint" style="margin:10px 0 0;">Each name pairs with the link on the same line. Keep the two lists in the same order.</p><div class="live-list-action"><button type="button" class="sk-button" id="checkOutreachList">Check all recipients on LinkedIn</button><span>Reads the full list · sends nothing · may mark conversations read</span></div>
       </div>
     </section>
 
-    <section class="view" id="view-messages">
+    <section class="view" id="view-messages"><div class="flow-heading"><div><span class="eyebrow">PREPARE OUTREACH / 02</span><h2>Make it personal</h2><p>Prepare your opening message and an optional follow-up.</p></div><button type="button" class="sk-button" data-go-view="controls">Next: review settings →</button></div>
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="message"></span><div><h3>Messages</h3><p>Use [Name] for the first name. The AI routes openers vs follow-ups automatically.</p></div></div>
+        <div class="card-h"><span class="ic" data-ico="message"></span><div><h3>Messages</h3><p>Use [Name] for the first name. Recorded conversation history controls who can receive each message. AI cannot override reply protection.</p></div></div>
         <div class="seq-bar">
           <label class="switch"><input type="checkbox" id="sequence_mode"><span class="sl"></span></label>
           <div style="font-weight:700;font-size:.87rem;">Sequence mode <small style="display:block;color:var(--muted);font-weight:500;font-size:.73rem;">drip each bubble in a slot with a gap</small></div>
@@ -266,17 +267,17 @@
           </div>
         </div>
         <div class="seg" style="margin-bottom:16px;">
-          <button type="button" class="on" data-tab="opener">Openers <span class="cnt" id="cntOpener">1</span></button>
-          <button type="button" data-tab="followup">Follow-ups <span class="cnt" id="cntFollow">0</span></button>
+          <button type="button" class="on" data-tab="opener">New contacts <span class="cnt" id="cntOpener">1</span></button>
+          <button type="button" data-tab="followup">Unanswered only <span class="cnt" id="cntFollow">0</span></button>
         </div>
         <div class="panel on" id="panel-opener"><p class="hint" style="margin:-4px 0 14px;">Sent to people you've <b>never contacted</b>.</p><div id="openerSlots"></div></div>
-        <div class="panel" id="panel-followup"><p class="hint" style="margin:-4px 0 14px;">Sent only to people you <b>messaged before who never replied</b>. Leave empty to skip follow-ups.</p><div id="followupSlots"></div></div>
+        <div class="panel" id="panel-followup"><p class="hint" style="margin:-4px 0 14px;">Sent only to people you <b>messaged before who never replied</b>. Leave empty to skip follow-ups. Anyone who replied or opted out is blocked from both message types. Uncertain matches are held for review.</p><div id="followupSlots"></div></div>
       </div>
     </section>
 
     <section class="view" id="view-library">
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="book"></span><div><h3>Message Library</h3><p>Past messages the AI reads so it never re-pitches — even reworded.</p></div></div>
+        <div class="card-h"><span class="ic" data-ico="book"></span><div><h3>Message Library</h3><p>Keep your previous messages here to help avoid repeating an earlier pitch.</p></div></div>
         <p class="hint" style="margin:-6px 0 16px;">Paste openers &amp; follow-ups from previous campaigns. Separate each message with a line containing only <code>---</code>.</p>
         <div class="row2">
           <div><label class="lbl" for="prev_openers">Openers I've used before</label>
@@ -287,9 +288,11 @@
       </div>
     </section>
 
-    <section class="view" id="view-controls">
+    <section class="view" id="view-controls"><div class="flow-heading"><div><span class="eyebrow">PREPARE OUTREACH / 03</span><h2>Set your pace</h2><p>Review your settings before starting outreach.</p></div><button type="button" class="sk-button" data-go-view="setup">Back to recipients →</button></div>
+      <div class="card focused-pace"><div><h3>Focused mode</h3><p>Live recipient and reply checks, no AI routing or feed detours, and no added pauses. Each send waits for the editor and confirms delivery.</p><small id="paceSummary">Your saved timing remains in effect until you choose a mode.</small></div><button type="button" class="sk-button primary" id="focusedPace">Use focused mode</button></div>
+      <div class="card"><div class="card-h"><div><h3>Fast check before sending</h3><p>Reads the open conversation without an AI call. New contacts get openers; previously contacted leads get follow-ups. Replies, opt-outs and uncertain history are held.</p></div><label class="switch" style="margin-left:auto"><input type="checkbox" id="fast_live_check" aria-label="Fast check before sending" checked><span class="sl"></span></label></div><p class="subtle">When off, saved protections and the final reply check still apply. Nurture leads stay out of generic batches.</p></div>
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="sparkles"></span><div><h3>AI Router</h3><p>Reads each chat and routes it. Zero mistakes.</p></div>
+        <div class="card-h"><span class="ic" data-ico="sparkles"></span><div><h3>AI Router</h3><p>Checks conversation history to help choose an opener or follow-up.</p></div>
           <label class="switch" style="margin-left:auto;"><input type="checkbox" id="ai_check" checked><span class="sl"></span></label></div>
         <div class="states">
           <div class="st-card st-new"><span class="si" data-ico="seedling"></span><div><b>New — no prior contact</b><p>Sends your Opener.</p></div></div>
@@ -298,13 +301,13 @@
         </div>
       </div>
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="sliders"></span><div><h3>Timing &amp; 24/7 Safety</h3><p>Pacing and the guards for long unattended runs.</p></div></div>
+        <div class="card-h"><span class="ic" data-ico="sliders"></span><div><h3>Timing &amp; limits</h3><p>Choose the pace, daily limit, and hours for your outreach.</p></div></div>
         <div class="row3">
-          <div><label class="lbl" for="min_wait">Min wait (s)</label><input class="inp" type="number" id="min_wait" value="60" min="1"></div>
-          <div><label class="lbl" for="max_wait">Max wait (s)</label><input class="inp" type="number" id="max_wait" value="180" min="1"></div>
+          <div><label class="lbl" for="min_wait">Min wait (s)</label><input class="inp" type="number" id="min_wait" value="60" min="0"></div>
+          <div><label class="lbl" for="max_wait">Max wait (s)</label><input class="inp" type="number" id="max_wait" value="180" min="0"></div>
           <div><label class="lbl" for="pre_send_wait">Review (s)</label><input class="inp" type="number" id="pre_send_wait" value="10" min="0"></div>
         </div>
-        <div class="banner"><span data-ico="shield"></span> <b>Account safety</b> — cap &amp; active hours protect you on 24/7 runs.</div>
+        <div class="banner"><span data-ico="shield"></span> <b>Sending limits</b> — set a daily cap and active hours before starting a run.</div>
         <div class="row3">
           <div><label class="lbl" for="daily_cap">Daily cap</label><input class="inp" type="number" id="daily_cap" value="0" min="0" placeholder="0 = off"></div>
           <div><label class="lbl" for="active_start">Active from (h)</label><input class="inp" type="number" id="active_start" min="0" max="23" placeholder="9"></div>
@@ -331,15 +334,15 @@
         </div>
         <div style="overflow-x:auto;"><table class="ltable">
           <thead><tr><th>#</th><th>Name</th><th>Status</th><th>Try</th><th>Detail</th><th>Chat</th></tr></thead>
-          <tbody id="leadsBody"><tr><td colspan="6"><div class="empty">No leads yet. Fill Setup and press Start.</div></td></tr></tbody>
+          <tbody id="leadsBody"><tr><td colspan="6"><div class="empty">Your run results will appear here. Prepare recipients in Outreach to get started.</div></td></tr></tbody>
         </table></div>
       </div>
     </section>
 
     <section class="view" id="view-scraper">
       <div class="card">
-        <div class="card-h"><span class="ic" data-ico="radar"></span><div><h3>Conversation Scraper</h3><p>Reads each chat top-to-bottom, tracks weekly changes, and writes AI notes.</p></div></div>
-        <p class="hint" style="margin:-6px 0 16px;">Uses the <b>li_at cookie from Setup</b>. Paste the conversation URLs (and optional names). Run it weekly — it shows what's new since last time and who's worth a follow-up.</p>
+        <div class="card-h"><span class="ic" data-ico="radar"></span><div><h3>Review conversation history</h3><p>Open selected conversations to capture their history and prepare notes.</p></div></div>
+        <p class="hint" style="margin:-6px 0 16px;">Uses the <b>li_at cookie from Setup</b>. Paste the conversation URLs (and optional names). This opens conversations and may mark them as read. Use Sidekick preview checks to keep unread conversations unopened.</p>
         <div class="row2">
           <div><label class="lbl" for="scrape_names">Names <span class="hint">(optional, one per line)</span></label>
             <textarea class="inp" id="scrape_names" rows="6" placeholder="Auto-detected from the chat if left blank"></textarea></div>
@@ -370,15 +373,17 @@
       <div id="scrapeSheet" style="display:none;"></div>
     </section>
     <section class="view workspace-view" id="view-dashboard">
-      <div class="workspace-heading"><div><h2>Today</h2><p id="todaySummary">Your conversations and next actions.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
-      <div class="metric-grid" id="memoryStats"></div>
-      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Needs attention</h3><span class="subtle">Replies and reminders</span></div><div id="nextActions"></div></article><article class="card"><div class="section-heading"><h3>Inbox monitor</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><div id="monitorMetrics" class="monitor-metrics"></div><p class="hint" id="monitorHelp"></p><div class="detail-actions"><button type="button" id="scanFromApp" class="sk-button">Scan inbox</button><button type="button" id="pauseFromApp" class="sk-button">Pause</button></div><details><summary>Scan activity</summary><div id="scanEvents"></div></details><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
+      <div class="workspace-heading"><div><span class="eyebrow">TODAY</span><h2>Who needs me today?</h2><p id="todaySummary">Your conversations and next actions.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
+      <p id="dashboardNotice" class="feedback" role="status" hidden></p><div class="metric-grid" id="memoryStats"><p class="subtle">Loading saved relationships…</p></div><section class="pipeline-section"><div class="section-heading"><h3>Relationships</h3><span class="subtle">History fills the first stages · set later stages in Follow-ups</span></div><div id="relationshipPipeline"></div></section>
+      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Your attention list</h3><span class="subtle" id="attentionCount">Replies and reminders</span></div><div id="nextActions"><p class="quiet-empty">Loading replies and reminders…</p></div></article><article class="card"><div class="section-heading"><h3>Extension connection</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><details><summary>Connection details</summary><div id="monitorMetrics" class="monitor-metrics"></div></details><p class="hint" id="monitorHelp"></p><div class="detail-actions"><button type="button" id="scanFromApp" class="sk-button">Check visible previews</button><button type="button" id="pauseFromApp" class="sk-button">Pause</button></div><details><summary>Scan activity</summary><div id="scanEvents"></div></details><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
       <article class="card"><div class="section-heading"><h3>Recent activity</h3><button type="button" class="sk-button" id="refreshMemory">Refresh</button></div><div id="recentActivity"></div></article>
     </section>
     <section class="view workspace-view" id="view-followups">
-      <div class="workspace-heading"><div><h2>Conversations</h2><p id="conversationCount">Manage replies and upcoming follow-ups.</p></div><button type="button" id="dueBatch" class="sk-button primary">Prepare due batch</button></div>
-      <div class="followup-toolbar"><label class="search-field"><span>Search</span><input id="memorySearch" placeholder="Name, summary or next step"></label><select id="memoryFilter" aria-label="Filter conversations"><option value="all">All conversations</option><option value="due">Due now</option><option value="no_reply">Awaiting reply</option><option value="replied">Replied</option><option value="needs_check">Needs a check</option><option value="dnc">Do not contact</option></select><button type="button" class="sk-button" id="copyTargets">Use Outreach targets</button><a class="sk-button" href="/api/memory/export">Export</a></div>
-      <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details>
+
+      <div class="workspace-heading"><div><span class="eyebrow">RELATIONSHIPS</span><h2>Follow-ups</h2><p id="conversationCount">Manage replies and upcoming follow-ups.</p></div><button type="button" id="dueBatch" class="sk-button primary">Prepare due batch</button></div>
+      <div class="quick-filters" aria-label="Conversation views"><button type="button" data-quick-filter="all" aria-pressed="true">All contacts</button><button type="button" data-quick-filter="due" aria-pressed="false">Due now</button><button type="button" data-quick-filter="replied" aria-pressed="false">Replies</button><button type="button" data-quick-filter="no_reply" aria-pressed="false">Awaiting reply</button></div><div class="followup-toolbar"><label class="search-field"><span>Search</span><input id="memorySearch" placeholder="Name, summary or next step"></label><select id="memoryFilter" aria-label="Filter conversations"><option value="all">All conversations</option><option value="due">Due now</option><option value="no_reply">Awaiting reply</option><option value="replied">Replied</option><option value="needs_check">Needs a check</option><option value="dnc">Do not contact</option></select><button type="button" class="sk-button" id="copyTargets">Use Outreach targets</button><a class="sk-button" href="/api/memory/export">Export</a></div>
+
+      <details class="workspace-tools"><summary>Manage contacts <span>Import, add links & export</span></summary><div class="tools-body">      <details class="contact-tools"><summary>Add message links</summary><p class="hint">Paste one LinkedIn message URL per line, or paste a copied URL column. Saved links are available for manual review. Adding them does not open conversations.</p><label for="messageUrls">LinkedIn message URLs</label><textarea id="messageUrls" class="inp" rows="4" placeholder="https://www.linkedin.com/messaging/compose/?recipient=…&#10;https://www.linkedin.com/messaging/thread/…"></textarea><label for="messageUrlsDate">Sending date for this batch (optional)<input id="messageUrlsDate" type="date" class="inp"></label><p class="hint">Only set this if you know when you sent outreach to these contacts. Leave it empty otherwise.</p><button type="button" class="sk-button primary" id="addCheckUrls">Save links</button><p class="feedback" id="messageUrlsFeedback" role="status" aria-live="polite"></p></details>      <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details><div id="secondaryTools" class="detail-actions"></div></div></details>
       <p id="memoryError" role="status" class="feedback"></p><div class="conversation-layout"><div id="memoryContacts" class="conversation-list"></div><article id="contactDetail" class="contact-detail card"><div class="empty-state"><h3>Select a conversation</h3><p>Its history, summary and next step will appear here.</p></div></article></div>
     </section>
   </main>
@@ -477,7 +482,7 @@
 
   /* ===== persistence ===== */
   const FIELDS=['li_at','names','urls','prev_openers','prev_followups','min_wait','max_wait','pre_send_wait','seq_gap_min','seq_gap_max','daily_cap','active_start','active_end','scrape_names','scrape_urls'];
-  const TOGS=['sequence_mode','ai_check','random_mouse','scroll_feed','visit_sections','session_refresh','scrape_ai'];
+  const TOGS=['fast_live_check','sequence_mode','ai_check','random_mouse','scroll_feed','visit_sections','session_refresh','scrape_ai'];
   let saveT;
   function saveState(){const s={};FIELDS.forEach(id=>s[id]=$(id).value);TOGS.forEach(id=>s[id]=$(id).checked);
     s.openers=collect($('openerSlots'));s.followups=collect($('followupSlots'));
@@ -496,7 +501,7 @@
     defaultSlots($('openerSlots'),3);defaultSlots($('followupSlots'),2);wireAdd();refreshSeq();};
 
   document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));$('panel-'+b.dataset.tab).classList.add('on');});
-  document.querySelectorAll('.fchip').forEach(c=>c.onclick=()=>{document.querySelectorAll('.fchip').forEach(x=>x.classList.remove('on'));c.classList.add('on');leadFilter=c.dataset.f;renderLeads();});
+  document.querySelectorAll('.fchip').forEach(c=>c.onclick=()=>{document.querySelectorAll('.fchip').forEach(x=>x.classList.remove('on'));c.classList.add('on');leadFilter=c.dataset.f;leadLimit=80;renderLeads();});
 
   const RC=2*Math.PI*64;$('ringFill').style.strokeDasharray=RC;$('ringFill').style.strokeDashoffset=RC;
   function setCd(v){$('countdown2').textContent=v;}
@@ -504,19 +509,19 @@
   function setStat(id,v){const el=$(id);if(el.textContent!==String(v)){el.textContent=v;el.classList.remove('bump');void el.offsetWidth;el.classList.add('bump');}}
 
   function esc(s){return String(s||" ").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-  function badge(st){const m={pass:['b-pass','check','Sent'],reply:['b-reply','reply','Replied'],fail:['b-fail','x','Failed'],skip:['b-skip','ban','Skipped']};
+  function badge(st){const m={uncertain:['b-fail','x','Check delivery'],pass:['b-pass','check','Sent'],reply:['b-reply','reply','Replied'],fail:['b-fail','x','Failed'],skip:['b-skip','ban','Skipped']};
     const b=m[st]||['b-pend','','Pending'];return `<span class="badge2 ${b[0]}">${b[1]?ico(b[1]):''} ${b[2]}</span>`;}
+  let leadLimit=80;
   function renderLeads(){const body=$('leadsBody'),ents=Object.entries(dmLeads);
-    const rows=ents.filter(([n,i])=>{const st=i.status||'pending';return leadFilter==='all'||st===leadFilter;});
+    const rows=ents.filter(([n,i])=>{const st=i.status||'pending';return leadFilter==='all'||st===leadFilter||(leadFilter==='fail'&&st==='uncertain');});
     if(!rows.length){body.innerHTML='<tr><td colspan="6"><div class="empty">Nothing here yet.</div></td></tr>';return;}
-    body.innerHTML=rows.map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${esc(i.name||name)}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${(i.lastMsg||'').replace(/</g,'&lt;')}</td><td>${i.url?`<a href="${esc(i.url)}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');}
+    body.innerHTML=rows.slice(0,leadLimit).map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${esc(i.name||name)}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${esc(i.lastMsg||'')}</td><td>${i.url?`<a href="${esc(i.url)}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');if(rows.length>leadLimit){body.insertAdjacentHTML('beforeend',`<tr><td colspan="6"><button type="button" class="sk-button" id="moreLeads">Show 80 more · ${rows.length-leadLimit} remaining</button></td></tr>`);$('moreLeads').onclick=()=>{leadLimit+=80;renderLeads();};}}
 
   function updateTable(){const box=$('statusTable'),ents=Object.entries(dmLeads);let sent=0,fail=0,pend=0,skip=0,reply=0;
-    if(!ents.length){box.innerHTML='<div class="empty">No leads yet.</div>';}
-    else{box.innerHTML='';for(const [name,inf] of ents){let cls='d-pend',lab='Pending';
-      if(inf.status==='pass'){cls='d-pass';lab='Sent';sent++;}else if(inf.status==='reply'){cls='d-reply';lab='Replied';reply++;}
-      else if(inf.status==='fail'){cls='d-fail';lab='Failed';fail++;}else if(inf.status==='skip'){cls='d-skip';lab='Skipped';skip++;}else pend++;
-      box.innerHTML+=`<div class="stitem"><span class="dotb ${cls}"></span><span class="nm">${esc(inf.name||name)}</span><span class="sl2">${lab}</span></div>`;}}
+    for(const [,inf] of ents){if(inf.status==='pass')sent++;else if(inf.status==='reply')reply++;else if(inf.status==='fail'||inf.status==='uncertain')fail++;else if(inf.status==='skip')skip++;else pend++;}
+    const visible=ents.filter(([,inf])=>inf.status==='pending').slice(0,30).concat(ents.filter(([,inf])=>inf.status!=='pending').slice(-50));
+    box.innerHTML=visible.length?visible.map(([name,inf])=>{const m={pass:['d-pass','Sent'],reply:['d-reply','Replied'],fail:['d-fail','Failed'],uncertain:['d-fail','Check delivery'],skip:['d-skip','Skipped']};const [cls,lab]=m[inf.status]||['d-pend','Pending'];return `<div class="stitem"><span class="dotb ${cls}"></span><span class="nm">${esc(inf.name||name)}</span><span class="sl2">${lab}</span></div>`;}).join(''):'<div class="empty">No leads yet.</div>';
+    if(ents.length>visible.length)box.insertAdjacentHTML('beforeend',`<p class="subtle">Showing next recipients and recent results. ${ents.length} total in Leads.</p>`);
     setStat('sentCount',sent);setStat('replyCount',reply);setStat('skipCount',skip);setStat('failCount',fail);setStat('pendingCount',pend);
     $('fAll').textContent=ents.length;$('fPass').textContent=sent;$('fReply').textContent=reply;$('fSkip').textContent=skip;$('fFail').textContent=fail;$('fPend').textContent=pend;$('navLeads').textContent=ents.length;
     const total=ents.length,done=sent+fail+skip+reply,pct=total?done/total:0;
@@ -534,11 +539,11 @@
   $('startBtn').onclick=()=>$('dmForm').requestSubmit();
   $('pauseBtn').onclick=async()=>{await fetch('/pause',{method:'POST'});setBotState('paused');};
   $('resumeBtn').onclick=async()=>{await fetch('/resume',{method:'POST'});setBotState('running');};
-  $('stopBtn').onclick=async()=>{await fetch('/stop',{method:'POST'});setBotState('idle');};
+  $('stopBtn').onclick=async()=>{await fetch('/stop',{method:'POST'});$('stateDisplay').textContent='Stopping…';$('startBtn').disabled=true;};
   $('resetBtn').onclick=async()=>{const response=await fetch('/reset',{method:'POST'});if(!response.ok){const j=await response.json();alert(j.message);return;}setBotState('idle');dmLeads={};logHist=[];updateTable();$('log').innerHTML='';};
   async function abortCurrent(){await fetch('/skip',{method:'POST'});const b=$('skipBtn');b.style.transform='scale(.85)';setTimeout(()=>b.style.transform='',180);}
   $('skipBtn').onclick=abortCurrent;
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();abortCurrent();}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')&&botState!=='idle'){e.preventDefault();abortCurrent();}});
 
   function isTech(l){return /GetHandleVerifier|BaseThreadInitThunk|RtlGetAppContainerNamedObjectPath|Stacktrace:|\(Session info:|No symbol|\[0x[0-9a-fA-F]+\]|webdriver-manager|Traceback \(most recent call last\):|File ".*", line/.test(l);}
   function applyStatus(log){for(const name of Object.keys(dmLeads)){if(!log.includes(name))continue;
@@ -547,9 +552,17 @@
     else if(log.includes('[SKIP] Aborted send to '+name)){dmLeads[name].status='skip';dmLeads[name].lastMsg='Aborted by user';}
     else if(log.includes('no follow-up')&&log.includes(name)){dmLeads[name].status='skip';dmLeads[name].lastMsg='No reply, no follow-up set';}
     else if(log.includes('[FAIL]')&&(log.includes('Skipping')||log.includes('NOT sent')||log.includes('Mismatch')||log.includes('mismatch')||log.includes('never appeared')||log.includes('Could not'))){dmLeads[name].status='fail';dmLeads[name].attempts=(dmLeads[name].attempts||1)+1;dmLeads[name].lastMsg=log.replace(/^\[[A-Z]+\]\s*/,'');}}}
-  async function fetchLogs(){let logs=[];try{logs=await(await fetch('/logs')).json();}catch(e){return;}let lastWait=null;
+  let consoleTimer,consoleBusy=false,rowSignature='',logSignature='';
+  $('statusTable').insertAdjacentHTML('beforebegin','<div id="runPerformance" class="run-performance" role="status"></div>');
+  $('log').insertAdjacentHTML('beforebegin','<label class="log-detail-toggle"><input type="checkbox" id="showDetailedLogs"> Detailed activity</label>');
+  $('showDetailedLogs').onchange=()=>{logSignature='';fetchLogs();};
+  async function fetchLogs(){
+    if(consoleBusy)return;consoleBusy=true;let snapshot,logs=[];
+    try{const response=await fetch('/console_state',{signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('Console unavailable');snapshot=await response.json();logs=snapshot.logs||[];}catch(e){consoleBusy=false;clearTimeout(consoleTimer);consoleTimer=setTimeout(fetchLogs,8000);return;}
+    let lastWait=null;
     if(logs.length)logHist=logHist.concat(logs.filter(l=>!isTech(l)));if(logHist.length>600)logHist=logHist.slice(-600);
-    const col=logHist.map(l=>{const t=l.replace(/</g,'&lt;');
+    const shown=$('showDetailedLogs').checked?logHist:logHist.filter(l=>/\[FAIL\]|\[WARN\]|\[ERROR\]|\[REPLY\]|\[SKIP\]|\[DONE\]|\[STOPPED\]|\[PAUSED\]|\[RESUMED\]|confirmed sent|Automation started/.test(l));
+    const col=shown.map(l=>{const t=l.replace(/</g,'&lt;');
       if(l.includes('[REPLY]'))return `<span style="color:#c3b6ff;">${ico('reply')} ${t}</span>`;
       if(l.includes('[FAIL]'))return `<span style="color:#ff8f88;">${t}</span>`;
       if(l.includes('[SEND]')||l.includes('confirmed sent')||l.includes('[PASS]'))return `<span style="color:#7fe0ab;">${t}</span>`;
@@ -558,14 +571,20 @@
       if(l.includes('[REVIEW]')||l.includes('[SKIP]'))return `<span style="color:#e0a94a;">${t}</span>`;
       if(l.includes('[WARN]')||l.includes('paused'))return `<span style="color:#e0c05a;">${t}</span>`;
       return `<span style="color:#8fa2d8;">${t}</span>`;});
-    const pre=$('log');pre.innerHTML=col.join('');pre.scrollTop=pre.scrollHeight;
+    const pre=$('log'),html=col.join('');if(html!==logSignature){const atBottom=pre.scrollHeight-pre.scrollTop-pre.clientHeight<60;pre.innerHTML=html;if(atBottom)pre.scrollTop=pre.scrollHeight;logSignature=html;}
     logs.forEach(log=>{if(isTech(log))return;const wm=log.match(/Waiting (\d+) seconds/);if(wm)lastWait=parseInt(wm[1]);
       if(log.includes('[PAUSED]'))setBotState('paused');if(log.includes('[RESUMED]'))setBotState('running');
       if(log.includes('[INFO] Automation started.'))setBotState('running');
       if(log.includes('[DONE]')||log.includes('[STOPPED]')||log.includes('[STOP]'))setBotState('idle');});
-    try{const snapshot=await(await fetch('/run_status')).json();if(Object.keys(snapshot.rows||{}).length){dmLeads={};for(const [key,row] of Object.entries(snapshot.rows)){dmLeads[key]={...row,status:({sent:'pass',failed:'fail',reply:'reply',skip:'skip'})[row.status]||'pending',lastMsg:row.last_msg};}}}catch(e){}
-    updateTable();if(lastWait!==null&&botState!=='idle')updateCountdown(lastWait);}
-  setInterval(fetchLogs,2000);fetchLogs();
+    const signature=JSON.stringify(snapshot.rows||{});
+    if(signature!==rowSignature){rowSignature=signature;dmLeads={};for(const [key,row] of Object.entries(snapshot.rows||{})){dmLeads[key]={...row,status:({sent:'pass',failed:'fail',reply:'reply',skip:'skip',uncertain:'uncertain'})[row.status]||'pending',lastMsg:row.last_msg};}updateTable();}
+    setBotState(snapshot.running?(snapshot.paused?'paused':'running'):'idle');
+    const m=snapshot.metrics||{},minutes=Math.floor((m.elapsed_seconds||0)/60);
+    $('runPerformance').textContent=`${m.confirmed_messages||0} messages confirmed · ${minutes} min elapsed${m.messages_per_hour?' · '+m.messages_per_hour+'/hour observed':''}${m.remaining_seconds!=null?' · about '+Math.ceil(m.remaining_seconds/60)+' min remaining':''}${m.current?' · '+m.current:''}`;
+    if(lastWait!==null&&botState!=='idle')updateCountdown(lastWait);
+    consoleBusy=false;clearTimeout(consoleTimer);consoleTimer=setTimeout(fetchLogs,document.hidden?12000:snapshot.running?2000:8000);
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)fetchLogs();});fetchLogs();
 
   /* ===== Scraper ===== */
   let scrapePoll=null,scrapeBaseline={};
@@ -662,24 +681,37 @@
   (function(){let l;try{l=JSON.parse(localStorage.getItem('scrape_latest'));}catch(e){}
     if(l&&l.results){renderScrape(l.results);$('navScrape').textContent=l.results.length;}else renderScrape([]);})();
 
-  $('dmForm').onsubmit=async function(e){e.preventDefault();saveState();
-    const names=$('names').value.split('\n').map(s=>s.trim()).filter(Boolean);
-    const urls=$('urls').value.split('\n').map(s=>s.trim()).filter(Boolean);
-    if(names.length!==urls.length){alert(`Names (${names.length}) and URLs (${urls.length}) count mismatch.`);return;}
-    const openers=collect($('openerSlots')),followups=collect($('followupSlots'));
-    if(!openers.length&&!window.followupBatch){alert('Add at least one Opener message.');return;}
-    if(window.followupBatch&&!followups.length){alert('Add at least one follow-up message.');return;}
-    dmLeads={};names.forEach((n,i)=>dmLeads[String(i)]={name:n,status:'pending',attempts:0,lastMsg:'Waiting for this row',url:urls[i]||''});updateTable();setBotState('running');
-    const data={followup_only:!!window.followupBatch,li_at:$('li_at').value,names:$('names').value,urls:$('urls').value,openers,followups,
-      prev_openers:$('prev_openers').value,prev_followups:$('prev_followups').value,
-      min_wait:$('min_wait').value,max_wait:$('max_wait').value,pre_send_wait:$('pre_send_wait').value,
-      sequence_mode:seqToggle.checked,seq_gap_min:$('seq_gap_min').value,seq_gap_max:$('seq_gap_max').value,
-      ai_check:$('ai_check').checked,daily_cap:$('daily_cap').value,active_start:$('active_start').value,active_end:$('active_end').value,
-      random_mouse:$('random_mouse').checked,scroll_feed:$('scroll_feed').checked,visit_sections:$('visit_sections').checked,session_refresh:$('session_refresh').checked};
-    const j=await(await fetch('/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
-    if(j.status!=='started'){alert(j.message||j.status);setBotState('idle');return;}
-    setTimeout(fetchLogs,1000);};
+  let batchSubmitting=false;
+  function paceSummary(){const low=Number($('min_wait').value)||0,high=Number($('max_wait').value)||0,review=Number($('pre_send_wait').value)||0;$('paceSummary').textContent=`Added pause: ${low===high?low:low+'–'+high}s between sends · ${review}s review window. Actual speed appears during your run.`;}
+  $('focusedPace').onclick=()=>{
+    for(const id of ['min_wait','max_wait','pre_send_wait'])$(id).value='0';
+    for(const id of ['ai_check','random_mouse','scroll_feed','visit_sections','session_refresh'])$(id).checked=false;
+    $('fast_live_check').checked=true;saveState();paceSummary();
+  };
+  for(const id of ['min_wait','max_wait','pre_send_wait'])$(id).addEventListener('input',paceSummary);paceSummary();
+  $('dmForm').onsubmit=async function(e){e.preventDefault();if(batchSubmitting)return;batchSubmitting=true;$('startBtn').disabled=true;
+    try{
+      saveState();const names=$('names').value.split('\n').map(s=>s.trim()),urls=$('urls').value.split('\n').map(s=>s.trim());
+      if(names.length!==urls.length||names.some((n,i)=>Boolean(n)!==Boolean(urls[i])))throw Error('Names and links must align row by row; blank rows must match.');
+      const openers=collect($('openerSlots')),followups=collect($('followupSlots'));
+      if(!openers.length&&!window.followupBatch)throw Error('Add an opener message.');
+      if(window.followupBatch&&!followups.length)throw Error('Add a follow-up message.');
+      const data={followup_only:!!window.followupBatch,li_at:$('li_at').value,names:$('names').value,urls:$('urls').value,openers,followups,
+        prev_openers:$('prev_openers').value,prev_followups:$('prev_followups').value,
+        min_wait:$('min_wait').value,max_wait:$('max_wait').value,pre_send_wait:$('pre_send_wait').value,
+        sequence_mode:seqToggle.checked,seq_gap_min:$('seq_gap_min').value,seq_gap_max:$('seq_gap_max').value,
+        fast_live_check:$('fast_live_check').checked,ai_check:$('ai_check').checked,daily_cap:$('daily_cap').value,active_start:$('active_start').value,active_end:$('active_end').value,
+        random_mouse:$('random_mouse').checked,scroll_feed:$('scroll_feed').checked,visit_sections:$('visit_sections').checked,session_refresh:$('session_refresh').checked};
+      data.review_id=await window.Workspace.review(data);if(!data.review_id)return;
+      const response=await fetch('/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      const j=await response.json();if(!response.ok||j.status!=='started')throw Error(j.message||'Could not start this batch.');
+      rowSignature='';setBotState('running');fetchLogs();
+    }catch(error){alert(error.message);}
+    finally{batchSubmitting=false;$('startBtn').disabled=botState!=='idle';}
+  };
+
 </script>
-<script src="/static/memory.js"></script>
+<script src="/static/live-check.js"></script><script src="/static/workflow.js?v=dashboard-291"></script><script src="/static/memory.js?v=dashboard-291"></script>
+<script>document.querySelectorAll('[data-go-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector('[data-view="'+button.dataset.goView+'"]').click()));</script>
 </body>
 </html>

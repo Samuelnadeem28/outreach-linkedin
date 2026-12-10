@@ -1,0 +1,30 @@
+const {chromium}=require('C:/Users/samue/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
+const [script,headerScript,diagScript]=JSON.parse(execFileSync('python',['-c','import sending_reader,json; print(json.dumps([sending_reader.SCRIPT,sending_reader.HEADER_SCRIPT,sending_reader.DIAG_SCRIPT]))'],{encoding:'utf8'}));
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
+ const page=await browser.newPage();
+ const panel=(name,content='')=>`<section class="msg-overlay-conversation-bubble"><span class="artdeco-pill__text">${name}</span>${content}<div class="msg-form__contenteditable" contenteditable="true"> </div></section>`;
+ const message=(sender,text)=>`<ul class="msg-s-message-list"><li class="msg-s-event-listitem"><span class="msg-s-message-group__name">${sender}</span><p class="msg-s-event-listitem__body">${text}</p></li></ul>`;
+ const read=()=>page.evaluate(s=>new Function(s)('Talib Syed'),script);
+ await page.setContent(panel('Talib Syed'));let r=await read();assert.equal(r.ready,true);assert.equal(r.empty,true);
+ await page.setContent(panel('Talib Syed',message('You','Hello'))+panel('Other Person',message('Other Person','Unrelated reply')));r=await read();assert.equal(r.messages.length,1);assert.equal(r.messages[0].sender,'You');
+ await page.setContent(panel('Talib Syed',message('Talib Syed','No thanks')));assert.equal((await read()).messages[0].text,'No thanks');
+ await page.setContent(panel('Talib Syed','<div aria-busy="true">Loading</div>'));assert.equal((await read()).ready,false);
+ await page.setContent(panel('Talib Syed','<div class="artdeco-loader" style="display:none">Loading</div>'));assert.equal((await read()).ready,true);
+ await page.setContent(`<section class="msg-thread"><div class="msg-title-bar__title">Talib Syed</div>${message('You','Hello')}<form class="msg-form"><div contenteditable="true" data-placeholder="Write a message"></div></form></section>`);
+ r=await read();assert.equal(r.ready,true);assert.equal(r.messages[0].text,'Hello');
+ assert.equal(await page.evaluate(s=>new Function(s)('Talib Syed','editor')?.getAttribute('contenteditable'),script),'true');
+ await page.setContent(panel('Talib Syed').replace('msg-form__contenteditable','new-editor').replace('contenteditable="true"','contenteditable="true" aria-label="Write a message"'));assert.equal((await read()).ready,true);
+ await page.setContent('<span class="artdeco-pill__text">Talib Syed</span>'+panel('Different Person'));assert.equal((await read()).ready,false);
+ await page.setContent('<span class="artdeco-pill__text">Talib Syed</span>');assert.equal((await read()).reason,'No visible message editor found');
+ await page.setContent(panel('Different Person'));assert.equal((await read()).ready,false);
+ await page.setContent(panel('Talib Syed')+panel('Talib Syed'));assert.equal((await read()).ready,false);
+ await page.setContent(panel('Talib Syed','<div class="msg-s-event-listitem">Unsupported content</div>'));assert.equal((await read()).ready,false);
+ // Modern DOM header extraction (Remove pill, /in/ profile link, sidebar exclusion) and reaction capture
+ await page.setContent('<aside class="msg-conversations-container"><div class="msg-conversation-listitem"><h3>Wrong Sidebar Person</h3></div></aside><main><button aria-label="Remove Imtiaz Ahmed">x</button><div contenteditable="true"></div></main>');
+ assert.deepEqual(await page.evaluate(h=>new Function(h)(),headerScript),['Imtiaz Ahmed']);
+ assert.equal((await page.evaluate(d=>new Function(d)(),diagScript)).editors,1);
+ await page.setContent('<section class="msg-thread"><a href="https://www.linkedin.com/in/aya-tarek/">Aya Tarek</a><ul class="msg-s-message-list"><li class="msg-s-event-listitem"><span class="msg-s-message-group__name">You</span><p class="msg-s-event-listitem__body">Hi Tarek</p><button class="reactions-react-button" aria-label="Aya Tarek reacted with thumbs up">1</button></li></ul><div contenteditable="true" role="textbox"></div></section>');
+ r=await page.evaluate(s=>new Function(s)('TAREK'),script);assert.equal(r.ready,true);assert.equal(r.has_reactions,true);assert.equal(r.messages[0].reactions.length,1);
+ console.log('Sending reader passed: new compose, outgoing history, incoming reply, reactions, modern headers, loading, wrong recipient, ambiguous panes, unreadable messages.');
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,13 @@
+const fs=require('fs'),assert=require('assert');
+const source=fs.readFileSync('static/workflow.js','utf8');
+const expression=source.match(/queue\.sort\(\(a,b\)=>(.*)\);/)[1];
+const compare=new Function('a','b','return '+expression);
+const items=[{name:'Unknown',kind:'reply',priority:0,at:0},{name:'Old',kind:'reply',priority:0,at:100},{name:'New',kind:'reply',priority:0,at:200},{name:'Later',kind:'promise',priority:1,at:90},{name:'Overdue',kind:'promise',priority:1,at:10}];
+assert.deepEqual(items.sort(compare).map(x=>x.name),['New','Old','Unknown','Overdue','Later']);
+const memory=fs.readFileSync('static/memory.js','utf8');
+const sort=memory.split('function rows()')[1].split('function renderList()')[0].match(/\.sort\(\(a,b\)=>(.*)\); \}/)[1];
+const rows=[{url:'a',name:'Later',due:20},{url:'b',name:'Oldest',due:10},{url:'c',name:'Recent',due:0},{url:'d',name:'Unknown',due:0}];
+const order=new Function('a','b','due','workflowState','displayName','return '+sort);
+rows.sort((a,b)=>order(a,b,c=>c.due>0,{c:{latest_at:200}},c=>c.name));
+assert.deepEqual(rows.map(x=>x.name),['Recent','Later','Oldest','Unknown']);
+console.log('Date ordering passed: newest replies and conversations, unknown dates last.');
