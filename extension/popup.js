@@ -6,6 +6,9 @@ async function render(initial=false){
  if(!s||s.error||!s.contacts||!Array.isArray(s.events))throw Error(s?.error||'Reload Sidekick in Chrome Extensions to finish the update.');
  if(initial){$('token').value=s.token;$('ownName').value=s.ownName;}
  $('connection').textContent=s.syncError?'App offline':s.syncStatus==='Connected'?'App connected':s.token?'Not connected':'Not paired';
+ const auto=$('autoCheck');if(document.activeElement!==auto)auto.checked=!!s.autoCheck;
+ if(document.activeElement!==$('autoMinutes'))$('autoMinutes').value=String(s.autoCheckMinutes||10);
+ $('autoState').textContent=s.autoCheck?(s.lastAutoCheck?'Last automatic check '+new Date(s.lastAutoCheck).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Waiting for the next automatic check'):'Off — use the button above';
  $('heading').textContent=s.enabled?'Checking your inbox…':s.last_error?'Let’s try that again.':s.lastCheck?'Your check is complete.':'Ready when you are.';
  $('status').textContent=s.enabled?(s.job?.kind==='capture_replies'?'Capturing replied conversations. Opening them may mark them read.':'Reading the previews already loaded in your inbox.'):s.last_error?'Check the issue below before trying again.':s.lastCheck?.capture?s.status:s.lastCheck?'Only loaded previews were checked. Unread conversations stayed unopened.':s.status.startsWith('Open ')||s.status.startsWith('More than')?s.status:'Open LinkedIn messaging, then check the loaded conversation previews.';
  $('error').textContent=s.last_error||s.syncError||'';$('error').hidden=!$('error').textContent;
@@ -16,7 +19,7 @@ async function render(initial=false){
  $('savedCount').textContent=`${Object.keys(s.contacts).length} contacts · ${s.previewCount||0} inbox previews`;
  $('syncState').textContent=(s.pendingCount||0)?`${s.pendingCount||0} updates waiting to sync`:s.lastSync?'All saved updates synced · '+new Date(s.lastSync).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'No sync yet';
  const unlinked=s.lastCheck?.unlinked||[];$('unlinkedSection').hidden=!unlinked.length;if(initial&&unlinked.some(c=>c.unread))$('unlinkedSection').open=true;$('unlinkedList').replaceChildren();for(const c of unlinked.slice().sort((a,b)=>Number(!!b.unread)-Number(!!a.unread))){const row=document.createElement('div');row.className='preview-row';const name=document.createElement('strong');name.textContent=shortName(c.name)+(c.unread?' · Unread':'');const body=document.createElement('p');body.textContent=c.preview;row.append(name,body);$('unlinkedList').append(row);}
- $('eventLog').replaceChildren();for(const item of s.events.filter(e=>e.version==='2.9.0'&&e.at>=(s.lastCheck?.at||0)).slice(0,5)){const row=document.createElement('p');row.className='event '+(item.level==='error'?'error':'');row.textContent=new Date(item.at).toLocaleTimeString()+' · '+item.text;$('eventLog').append(row);}
+ $('eventLog').replaceChildren();for(const item of s.events.filter(e=>e.version==='2.10.0'&&e.at>=(s.lastCheck?.at||0)).slice(0,5)){const row=document.createElement('p');row.className='event '+(item.level==='error'?'error':'');row.textContent=new Date(item.at).toLocaleTimeString()+' · '+item.text;$('eventLog').append(row);}
  const select=$('contacts'),signature=JSON.stringify(s.contacts);
  if(signature!==contactsSignature){contactsSignature=signature;const previous=select.value;select.replaceChildren();for(const c of Object.values(s.contacts)){const option=document.createElement('option');option.value=c.url;option.textContent=shortName(c.name);select.append(option);}if(s.contacts[previous])select.value=previous;}
  select.onchange=()=>{$('contactName').value=s.contacts[select.value]?.name||'';};if(initial||document.activeElement!==$('contactName'))select.onchange();
@@ -27,4 +30,6 @@ for(const [id,message] of Object.entries({rescan:()=>({type:'rescan'}),syncNow:(
 function download(data,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 $('diagnostics').onclick=async()=>{const s=await chrome.runtime.sendMessage({type:'popupState'});download({version:chrome.runtime.getManifest().version,status:s.status,error:s.last_error,sync:s.syncStatus,pending:s.pendingCount||0,lastCheck:s.lastCheck?{...s.lastCheck,unlinked:undefined}:null},'sidekick-diagnostics.json');};
 $('export').onclick=async()=>{const s=await chrome.storage.local.get({contacts:{}});download(s.contacts,'outreach-conversations.json');};
+const saveAuto=async()=>{try{await command({type:'autoCheck',enabled:$('autoCheck').checked,minutes:Number($('autoMinutes').value)});await render();}catch(e){showError(e);}};
+$('autoCheck').onchange=saveAuto;$('autoMinutes').onchange=saveAuto;
 render(true).catch(showError);setInterval(()=>{if(!pending)render().catch(showError);},2000);

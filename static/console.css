@@ -86,3 +86,24 @@ label.lbl{font-size:12px;color:#536b51;font-weight:500;margin-bottom:10px}.inp,t
 @media(max-width:960px){.states{grid-template-columns:1fr}.flow-heading h2{font-size:25px}.seq-bar .gapf{margin-left:0}}
 @media(max-width:760px){.flow-heading{flex-wrap:wrap;margin-bottom:20px}.flow-heading h2{font-size:24px}.view:not(.workspace-view)>.card{padding:22px}.card-h h3{font-size:16px}.row2,.row3{grid-template-columns:1fr;gap:18px}.session-settings summary span{display:none}.nav-item[data-view=dashboard]{margin:0}.nav-item{min-height:39px}.seq-bar{padding:16px}.head .ttl{font-size:22px}}
 .preview-lead{padding:18px 0;border-bottom:1px solid var(--line)}.preview-lead>div{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}.preview-lead strong{font-size:13px}.preview-lead small{font-size:11px;color:var(--muted)}.preview-lead p{font-size:12px;line-height:1.7;color:var(--ink2);margin:8px 0 0}#inboxPreviewRows{max-height:440px;overflow:auto}
+
+/* Follow-ups: live summary chips and one-line next action per row. */
+.followup-summary{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+.summary-chip{display:flex;align-items:baseline;gap:7px;padding:9px 13px;border:1px solid #dde3da;border-radius:8px;background:#fff;color:#5a6a58;font:11px var(--sans);cursor:pointer;transition:background 120ms ease,border-color 120ms ease}
+.summary-chip strong{font-size:15px;font-weight:600;color:#2f4530}
+.summary-chip span{font-size:10.5px;color:#7c8776}
+.summary-chip:hover{background:#f7f9f3}
+.summary-chip.on{border-color:#6b8556;background:#f2f7ea}
+.summary-chip.on strong{color:#3b5a33}
+.workspace-view .conversation-copy .row-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.workspace-view .conversation-copy .row-top strong{min-width:0}
+.row-next{flex:none;font-size:9.5px;font-weight:600;letter-spacing:.02em;padding:3px 7px;border-radius:20px;background:#eef1ea;color:#67755f;border:1px solid transparent}
+.row-next.replied{background:#e6f2e6;color:#2f6b3d}
+.row-next.due{background:#fbf1dd;color:#8a6420}
+.row-next.no_reply{background:#eef2f6;color:#58707f}
+.row-next.new{background:#f0eef7;color:#5d5485}
+.row-next.dnc{background:#f6e6e4;color:#8f4b3f}
+.row-next.preview{background:#f1f1ee;color:#77776e}
+.workspace-view .conversation-copy .row-reason{color:#5d6d61}
+@media(max-width:760px){.followup-summary{overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}.summary-chip{flex:none}}
+

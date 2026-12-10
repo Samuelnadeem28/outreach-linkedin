@@ -1127,27 +1127,32 @@ def _start_batch():
                     return _recipient_names_match(expected, found)
 
                 header_name = None
-                for _ in range(75):  # poll promptly; allow up to 15s for a slow page
+                for _ in range(50):  # wait for the page once; no reopen/retry loop
                     if stop_event.is_set():
                         break
                     header_name = get_conversation_header_name()
                     if header_name and (names_match(expected_name, header_name) or names_match(name, header_name)):
                         break
-                    stop_event.wait(.2)
-
-                if not header_name and not stop_event.is_set():
-                    log_queue.put(f"[RETRY] Recipient header not ready for {name}; reopening the conversation once.")
-                    driver.get(url)
-                    dismiss_overlays(driver)
-                    for _ in range(50):
-                        if stop_event.is_set():
-                            break
-                        header_name = get_conversation_header_name()
-                        if header_name and (names_match(expected_name, header_name) or names_match(name, header_name)):
-                            break
-                        stop_event.wait(.2)
+                    stop_event.wait(.25)
                 if header_name:
                     log_queue.put(f"[INFO] Chat header read as: '{header_name}'.")
+
+                # Transcript-first identity: a recipient-specific link (thread id
+                # or recipient URN) plus one visible conversation editor is enough
+                # to read the live thread. The transcript then decides whether to
+                # send, instead of failing because a header label was slow/missing.
+                recipient_specific = bool(memory._recipient_urns(url)) or (
+                    urlparse(url).path.startswith('/messaging/thread/')
+                    and urlparse(url).path.rstrip('/').rsplit('/', 1)[-1].casefold() != 'new'
+                )
+                provisional = False
+                if not header_name and recipient_specific and not stop_event.is_set():
+                    try:
+                        provisional = bool(sending_reader.find_editor(driver, expected_name or name, allow_single=True))
+                    except Exception:
+                        provisional = False
+                    if provisional:
+                        log_queue.put(f"[INFO] Header not readable; using the recipient-specific link and live transcript for '{expected_name}'.")
 
                 def already_in_thread(texts):
                     normalize = lambda value: ' '.join((value or '').split())
@@ -1164,10 +1169,11 @@ def _start_batch():
 
                 def get_transcript(final=False):
                     return sending_reader.read(
-                        driver, header_name or name, stop_event,
+                        driver, header_name or expected_name or name, stop_event,
                         timeout=4 if final else 15,
                         diagnostics=reader_diagnostics,
                         empty_settle=0 if final else 2,
+                        allow_single=provisional,
                     )
 
                 def conversation_seen():
@@ -1176,7 +1182,7 @@ def _start_batch():
                     except Exception:
                         return False
 
-                # --- Name safety: only send when the recipient is positively confirmed. ---
+                # --- Name safety: confirmed header, or a recipient-specific link with one editor. ---
                 name_confirmed = bool(header_name) and (names_match(expected_name, header_name) or names_match(name, header_name))
                 if urlparse(url).path.startswith('/messaging/thread/') and urlparse(driver.current_url).path.rstrip('/') != urlparse(url).path.rstrip('/'):
                     dm_status_dict[lead_key].update(status='failed',last_msg='LinkedIn opened a different thread; check this recipient link')
@@ -1186,22 +1192,26 @@ def _start_batch():
                     dm_status_dict[lead_key]["status"] = "failed"
                     dm_status_dict[lead_key]["last_msg"] = f"Name mismatch: expected '{name}', chat shows '{header_name}'"
                     continue
-                if not name_confirmed:
+                if not name_confirmed and not provisional:
                     diag = sending_reader.diagnose(driver)
                     own_hint = ''
                     if own_name and (_recipient_names_match(expected_name, own_name) or _recipient_names_match(name, own_name)):
                         own_hint = " The row name matches your logged-in account; check the link, it may be your own profile."
-                    log_queue.put(f"[FAIL] Could not confirm recipient name for '{name}' (header read: '{header_name or 'nothing'}').{own_hint} Skipping (not sending to be safe). [DIAG: {diag}]")
+                    log_queue.put(f"[FAIL] Could not confirm recipient for '{name}' (header: '{header_name or 'nothing'}').{own_hint} Skipping (not sending to be safe). [DIAG: {diag}]")
                     dm_status_dict[lead_key]["status"] = "failed"
                     dm_status_dict[lead_key]["last_msg"] = f"Could not confirm recipient (saw: '{header_name or 'nothing'}'){own_hint}"
                     continue
-                log_queue.put(f"[VERIFY] Recipient confirmed: '{header_name}' matches '{name}'.")
+                if not name_confirmed:
+                    header_name = expected_name
+                    log_queue.put(f"[VERIFY] Recipient accepted from the recipient-specific link; the live transcript will decide for '{header_name}'.")
+                else:
+                    log_queue.put(f"[VERIFY] Recipient confirmed: '{header_name}' matches '{name}'.")
 
                 # --- Classify the conversation state: new / no_reply / replied / existing_convo ---
                 transcript = get_transcript()
                 if transcript is None:
                     log_queue.put(f"[FAIL] {name}: {reader_diagnostics.get('reason', 'Conversation did not load')}; no message sent.")
-                    dm_status_dict[lead_key].update(status="failed", last_msg="Conversation did not load; retry this row")
+                    dm_status_dict[lead_key].update(status="failed", last_msg="Conversation did not load; check this row")
                     continue
                 if not transcript and data.get("followup_only"):
                     log_queue.put(f"[SKIP] {name}: Follow-up expected, but live chat has no prior messages.")
@@ -1379,7 +1389,7 @@ def _start_batch():
                 # 3. Find the message box
                 def find_msg_box():
                     try:
-                        ed = sending_reader.find_editor(driver, header_name or name)
+                        ed = sending_reader.find_editor(driver, header_name or expected_name or name, allow_single=provisional)
                         if ed and ed.is_displayed():
                             return ed
                     except Exception:

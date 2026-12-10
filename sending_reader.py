@@ -96,6 +96,17 @@ for(const editor of editors){
   panel=panel.parentElement;
  }
 }
+// Transcript-first mode: when the caller already opened a recipient-specific
+// link, a single visible conversation editor is enough to read the thread.
+// The caller still verifies the recipient from the URL URN or header names.
+if(!panels.length&&arguments[2]){
+ const loose=editors.filter(e=>!inSidebar(e));
+ if(loose.length===1){
+  const editor=loose[0];
+  const panel=editor.closest('.msg-overlay-conversation-bubble,.msg-convo-wrapper,.msg-thread')||editor.parentElement;
+  if(panel)panels.push({panel,editor});
+ }
+}
 if(panels.length!==1)return {ready:false,reason:'Recipient panel is missing or ambiguous',messages:[]};
 const {panel,editor}=panels[0];
 if(editor.getAttribute('aria-disabled')==='true'||queryAllDeep('[aria-busy="true"],.artdeco-loader,.msg-s-message-list__loading-indicator',panel).some(visible))return {ready:false,reason:'Conversation is still loading',messages:[]};
@@ -178,7 +189,7 @@ if(msgItems.length&&!messages.length)return {ready:false,reason:'Message content
 const hasList=!!queryAllDeep('.msg-s-message-list-content,.msg-s-message-list,[data-view-name="message-thread-list"],.msg-thread__conversation-container,ul[class*="msg-s-message-list"],[data-testid^="MessageList"],[componentkey^="messenger_MessageList"]',panel).length;
 const hasRecipient=panelHeaderNames(panel).some(n=>namesMatch(n, arguments[0]));
 const isReady=hasList||hasRecipient||(editor&&visible(editor));
-return {ready:isReady,empty:messages.length===0,messages,has_reactions:hasReactions,reason:isReady?'':'Message history container has not loaded',recipient:arguments[0]};
+return {ready:isReady,empty:messages.length===0,messages,has_reactions:hasReactions,reason:isReady?'':'Message history container has not loaded',recipient:arguments[0],headers:[...new Set(panelHeaderNames(panel))]};
 """
 
 HEADER_SCRIPT = SCRIPT[:SCRIPT.index('const editorSelector=')] + r"""
@@ -233,8 +244,8 @@ def diagnose(driver):
         return {'error': str(exc)}
 
 
-def find_editor(driver, name):
-    result = driver.execute_script(SCRIPT, name, 'editor')
+def find_editor(driver, name, allow_single=False):
+    result = driver.execute_script(SCRIPT, name, 'editor', allow_single)
     return result if result is not None and not isinstance(result, dict) else None
 
 
@@ -248,12 +259,12 @@ def editor_text(driver, name):
     return result if isinstance(result,str) else None
 
 
-def read(driver, name, stop=None, timeout=15, diagnostics=None, empty_settle=2):
+def read(driver, name, stop=None, timeout=15, diagnostics=None, empty_settle=2, allow_single=False):
     deadline=time.monotonic()+timeout
     empty_since=None
     while time.monotonic()<deadline:
         if stop is not None and stop.is_set(): return None
-        try: result=driver.execute_script(SCRIPT,name)
+        try: result=driver.execute_script(SCRIPT,name,None,allow_single)
         except Exception as exc:
             result=None
             if diagnostics is not None: diagnostics['reason']='Conversation reader error: '+type(exc).__name__

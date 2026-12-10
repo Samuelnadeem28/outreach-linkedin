@@ -195,4 +195,11 @@ Restart the local app and reload the installed extension from Chrome Extensions 
 - **Dashboard and follow-ups** share one data response and bulk relationship-state lookup. Due-batch preparation excludes nurture and unconfirmed-delivery records. Lists render bounded groups instead of thousands of cards at once.
 - **Outreach** waits for readiness, checks pasted text against the reviewed copy, respects existing drafts and uses the Send button from the matched panel. An attempt is saved before clicking Send. Unconfirmed delivery is held across restarts and excluded from automatic retry until the captured outgoing message confirms it. Three consecutive unreadable conversations pause the batch.
 
+### Live action queue and Sidekick 2.10.0
+
+- **Today** is one live action queue. It groups replies to answer, due follow-ups and inbox previews that still need a message link. Every row has one next action, its reason and date, plus **Open** and **LinkedIn ↗** shortcuts. The six counters filter Follow-ups directly. The sidebar shows the live due count.
+- **Follow-ups** opens with live summary chips (Replies, Due now, Awaiting reply, Needs a link, All). Each row carries a next-action badge, and a stale unanswered record whose latest live message is inbound is shown as a reply instead of a due follow-up, so it cannot enter a due batch.
+- **Transcript first sending**: when a row has a recipient-specific thread link, one visible conversation editor is enough to read the live transcript. The transcript decides whether to send an opener, send a follow-up, or leave the conversation alone. The old header reopen/retry loop is gone; a bare `/messaging/thread/new/` link still stops safely.
+- **Sidekick 2.10.0** adds optional **Live previews**: an opt-in interval that re-reads the already-loaded inbox list only. It never opens a conversation, scrolls, clicks or focuses a tab. Reload the unpacked extension after updating so its 2.10.0 reader is installed.
+
 This update was made without running tests or live outreach at the user's request.

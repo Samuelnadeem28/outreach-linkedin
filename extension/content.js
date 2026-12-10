@@ -1,6 +1,6 @@
 /* Preview reader: no conversation clicks, scrolling, or navigation. */
 (() => {
-  const VERSION='2.9.0';
+  const VERSION='2.10.0';
   if(window.__sidekickPreview?.version===VERSION)return;
   if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();

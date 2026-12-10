@@ -34,7 +34,8 @@
   function render(contacts,previews=[]) {
     const queue=contacts.flatMap(c=>(current[c.url]?.attention||[]).map(a=>({...a,url:c.url,name:c.name,stage:current[c.url].stage})));
     const nowSeconds=Date.now()/1000;
-    const dueCount=contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&c.due>0&&c.due<=nowSeconds).length;
+    const liveInbound=c=>c.reply_seen||(c.messages?.at(-1)?.direction||c.preview_direction||'')==='inbound';
+    const dueCount=contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!liveInbound(c)&&c.due>0&&c.due<=nowSeconds).length;
     const navDue=document.getElementById('navFollowups');
     if(navDue)navDue.textContent=dueCount;
     // Inbox previews with no verified message link cannot be messaged yet. Show
@@ -71,7 +72,7 @@
     const stats=[
       ['replied',replyCount,'Replies waiting','Read and answer personally'],
       ['due',dueCount,'Follow-ups due','Reminders that have come due'],
-      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply').length,'Awaiting reply','You reached out; no reply yet'],
+      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!liveInbound(c)).length,'Awaiting reply','You reached out; no reply yet'],
       ['new',contacts.filter(c=>c.status==='new').length,'Not contacted','Ready for an opener'],
       ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link','Inbox previews without a message link'],
       [null,contacts.length,'Saved conversations','History available for outreach'],

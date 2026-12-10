@@ -1,7 +1,7 @@
 /* Persisted job controller. Only an acknowledged job may advance the queue. */
-const VERSION='2.9.0';
+const VERSION='2.10.0';
 const BASE='http://127.0.0.1:5001/api/memory';
-const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0};
+const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:false,autoCheckMinutes:10,lastAutoCheck:0};
 let serial=Promise.resolve();
 function enqueue(fn){const promise=serial.then(fn);serial=promise.catch(()=>{});return promise;}
 let cached;
@@ -145,6 +145,18 @@ async function finish(job,result){
 async function tick(){
   const s=await read();
   if(s.enabled){if(s.job&&(Date.now()>s.job.deadline||(s.job.kind!=='capture_replies'&&Date.now()-(s.job.lastProgress||s.job.started)>45000)))await failJob(s.job,'The previous inbox check was interrupted. Request a new check.');else if(s.job)launchDelivery(s.job);else await pump();}
+  else if(s.autoCheck){
+    // Safe live mode: only re-read the already-loaded inbox previews. It never
+    // opens a conversation, scrolls, clicks, or activates a tab.
+    const interval=Math.max(5,Number(s.autoCheckMinutes)||10)*60000;
+    if(Date.now()-(s.lastAutoCheck||0)>=interval){
+      const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/messaging/*'})).filter(t=>t.status==='complete');
+      if(tabs.length===1){
+        await write({lastAutoCheck:Date.now(),enabled:true,runId:crypto.randomUUID(),status:'Automatic preview check'});
+        await startJob('discover');
+      }
+    }
+  }
   await sync();
 }
 function alarm(){chrome.alarms.create('monitor',{periodInMinutes:0.5});}
@@ -166,7 +178,7 @@ chrome.tabs.onRemoved.addListener(tabId=>enqueue(async()=>{const s=await read();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   // Opening the popup must not wait behind a capture or network request.
   if(!sender.tab&&message.type==='popupState'){
-    read().then(s=>reply({version:VERSION,token:s.token,ownName:s.ownName,status:s.status,last_error:s.last_error,syncStatus:s.syncStatus,syncError:s.syncError,lastSync:s.lastSync,enabled:s.enabled,job:s.job,capturedCount:Object.values(s.contacts).filter(c=>c.messages?.length).length,contacts:Object.fromEntries(Object.entries(s.contacts).map(([url,c])=>[url,{url,name:c.name}])),previewCount:Object.keys(s.previews).filter(k=>k.startsWith('unlinked:')).length,events:s.events.slice(0,10),lastCheck:s.lastCheck?{...s.lastCheck,unlinked:(s.lastCheck.unlinked||[]).slice(0,50)}:null,pendingCount:s.outbox.length,outbox:[],queue:s.queue,failures:s.failures})).catch(e=>reply({error:e.message}));return true;
+    read().then(s=>reply({version:VERSION,token:s.token,ownName:s.ownName,status:s.status,last_error:s.last_error,syncStatus:s.syncStatus,syncError:s.syncError,lastSync:s.lastSync,autoCheck:!!s.autoCheck,autoCheckMinutes:s.autoCheckMinutes||10,lastAutoCheck:s.lastAutoCheck||0,enabled:s.enabled,job:s.job,capturedCount:Object.values(s.contacts).filter(c=>c.messages?.length).length,contacts:Object.fromEntries(Object.entries(s.contacts).map(([url,c])=>[url,{url,name:c.name}])),previewCount:Object.keys(s.previews).filter(k=>k.startsWith('unlinked:')).length,events:s.events.slice(0,10),lastCheck:s.lastCheck?{...s.lastCheck,unlinked:(s.lastCheck.unlinked||[]).slice(0,50)}:null,pendingCount:s.outbox.length,outbox:[],queue:s.queue,failures:s.failures})).catch(e=>reply({error:e.message}));return true;
   }
   enqueue(async()=>{
     const s=await read();
@@ -181,6 +193,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     }else if(message.type==='pause'){await cancelJob(s.job);await write({enabled:false,job:null,status:'Paused',runId:crypto.randomUUID()});await sync();}
     else if(message.type==='openScan'){const tab=await getTab(s.job?.tabId||s.readerTab||s.discoveryTab);if(tab)await chrome.tabs.update(tab.id,{active:true});}
     else if(message.type==='syncNow'){await write({nextSync:0});await sync();}
+    else if(message.type==='autoCheck'){const minutes=Math.max(5,Number(message.minutes)||10);await write({autoCheck:!!message.enabled,autoCheckMinutes:minutes,lastAutoCheck:message.enabled?0:(await read()).lastAutoCheck||0,nextSync:0});await sync();}
     else if(message.type==='rename'){if(!message.name?.trim())throw Error('Enter a contact name before saving.');const c=s.contacts[message.url];if(c){c.name=message.name;c.manual_name=true;s.outbox.push({...c,id:crypto.randomUUID()});await write({contacts:s.contacts,outbox:s.outbox,nextSync:0});await sync();}}
     return {ok:true};
   }).then(reply,error=>reply({error:error.message}));return true;
