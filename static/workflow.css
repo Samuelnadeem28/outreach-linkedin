@@ -36,3 +36,23 @@ button.day-stat:focus-visible{outline:2px solid #6b8556;outline-offset:2px}
 .workspace-view .day-stat:last-child{border-right:0}
 @media(max-width:760px){.workspace-view .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-view .day-stat{padding:0 12px}.workspace-view .day-stat:nth-child(even){border-right:0}}
 
+
+/* Unified live action queue on the dashboard. */
+.action-group{padding:14px 0 4px;border-top:1px solid #ecede8}
+.action-group:first-child{border-top:0;padding-top:0}
+.action-group-head{display:flex;align-items:flex-start;gap:11px;padding:4px 0 10px}
+.action-group-head h4{margin:0;font-size:12px;font-weight:600;color:#35462f}
+.action-group-head h4 b{font-weight:500;color:#7d8d6d;margin-left:4px}
+.action-group-head p{margin:3px 0 0;font-size:10.5px;line-height:1.5;color:#8a947e}
+.action-group-head .sk-button{margin-left:auto}
+.attention-mark.followup{color:#a07b3f}
+.attention-mark.link{color:#8b8f95}
+.action-row{display:flex;align-items:center;gap:14px;padding:13px 0;border-top:1px solid #f0f1eb}
+.action-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;text-align:left;background:transparent;border:0;padding:0;color:#2c3d2c;cursor:pointer;font:inherit}
+.action-main strong{font:600 13px var(--sans)}
+.action-main span{font:400 11.5px/1.6 var(--sans);color:#6d7667;overflow-wrap:anywhere}
+.action-main small{font-size:9.5px;color:#8b9380}
+.action-buttons{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.sk-button.mini{font-size:10.5px;padding:7px 9px;min-height:30px}
+@media(max-width:760px){.action-row{align-items:flex-start;flex-direction:column}.action-buttons{justify-content:flex-start;padding-left:0}}
+

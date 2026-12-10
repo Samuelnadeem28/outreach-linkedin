@@ -199,7 +199,7 @@
   @keyframes pop{0%{transform:scale(1);}40%{transform:scale(1.4);}100%{transform:scale(1);}}
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
-<link rel="stylesheet" href="/static/console.css"><link rel="stylesheet" href="/static/workflow.css?v=dashboard-291">
+<link rel="stylesheet" href="/static/console.css"><link rel="stylesheet" href="/static/workflow.css?v=dashboard-292">
 </head>
 <body>
 <form id="dmForm">
@@ -216,8 +216,8 @@
       <button type="button" class="nav-item" data-view="controls" data-title="AI, Timing &amp; Safety"><span data-ico="sliders"></span> Controls</button>
       <button type="button" class="nav-item" data-view="leads" data-title="Leads · Detailed Status"><span data-ico="users"></span> Leads <span class="tag" id="navLeads">0</span></button>
       <button type="button" class="nav-item" data-view="scraper" data-title="Conversation Scraper"><span data-ico="radar"></span> Scraper <span class="tag" id="navScrape">0</span></button>
-      <button type="button" class="nav-item" data-view="dashboard" data-title="Dashboard"><span data-ico="radar"></span> Dashboard</button>
-      <button type="button" class="nav-item" data-view="followups" data-title="Follow-ups"><span data-ico="message"></span> Follow-ups</button>
+      <button type="button" class="nav-item" data-view="dashboard" data-title="Today · What needs me"><span data-ico="radar"></span> Today</button>
+      <button type="button" class="nav-item" data-view="followups" data-title="Follow-ups"><span data-ico="message"></span> Follow-ups <span class="tag" id="navFollowups">0</span></button>
     </nav>
     <div class="side-foot">
       <div class="statusline" id="statusline"><span class="sd"></span> <span id="stateDisplay">Idle</span> <span class="cd">Next <span id="countdown2">-</span>s</span></div>
@@ -711,7 +711,7 @@
   };
 
 </script>
-<script src="/static/live-check.js"></script><script src="/static/workflow.js?v=dashboard-291"></script><script src="/static/memory.js?v=dashboard-291"></script>
+<script src="/static/live-check.js"></script><script src="/static/workflow.js?v=dashboard-292"></script><script src="/static/memory.js?v=dashboard-292"></script>
 <script>document.querySelectorAll('[data-go-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector('[data-view="'+button.dataset.goView+'"]').click()));</script>
 </body>
 </html>

@@ -33,17 +33,44 @@
   }
   function render(contacts,previews=[]) {
     const queue=contacts.flatMap(c=>(current[c.url]?.attention||[]).map(a=>({...a,url:c.url,name:c.name,stage:current[c.url].stage})));
+    const nowSeconds=Date.now()/1000;
+    const dueCount=contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&c.due>0&&c.due<=nowSeconds).length;
+    const navDue=document.getElementById('navFollowups');
+    if(navDue)navDue.textContent=dueCount;
+    // Inbox previews with no verified message link cannot be messaged yet. Show
+    // them in the same queue so they are not silently forgotten.
+    for(const c of contacts){
+      if(!c.preview_only||queue.some(a=>a.url===c.url))continue;
+      queue.push({kind:'link',reason:'Inbox preview saved without a message link. Link it before outreach.',priority:3,at:c.updated||0,url:c.url,name:c.name,stage:current[c.url]?.stage||'Connected'});
+    }
     queue.sort((a,b)=>a.priority-b.priority||Number(!a.at)-Number(!b.at)||(a.kind==='reply'?(b.at||0)-(a.at||0):(a.at||0)-(b.at||0))||a.name.localeCompare(b.name));
-    $('todaySummary').textContent=queue.length?`${new Set(queue.map(a=>a.url)).size} people need attention. Start with a reply, then keep your commitments.`:'No due actions in saved history. Check visible previews for recent replies.';
-    $('nextActions').innerHTML=queue.length?queue.slice(0,attentionLimit).map(a=>`<button type="button" class="attention-row" data-open="${esc(a.url)}"><span class="attention-mark ${a.kind}">${a.kind==='reply'?'↩':a.kind==='promise'?'◷':'·'}</span><span><strong>${esc(a.name)}</strong><span class="attention-reason">${esc(a.reason)}</span><small>${a.date?esc(humanDate(a.date)):a.at?esc(new Date(a.at*1000).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})):'Date unknown'}</small></span><span class="attention-type">${a.kind==='reply'?'Reply':a.kind==='promise'?'Promise':'Reminder'}<small>${esc(a.stage)}</small></span><span class="attention-arrow">↗</span></button>`).join(''):'<div class="quiet-empty spacious"><strong>No due actions in saved history.</strong><p>Check visible previews for recent replies. Confirmed reminders appear here when due.</p></div>';
+    const groups=[
+      {kind:'reply',label:'Reply personally',hint:'They replied. Answer as yourself.',mark:'↩',items:queue.filter(a=>a.kind==='reply')},
+      {kind:'followup',label:'Follow up',hint:'Due reminders, promises and follow-ups.',mark:'◷',items:queue.filter(a=>['promise','reminder','followup'].includes(a.kind))},
+      {kind:'link',label:'Link inbox previews',hint:'Saved from the inbox list, but no message link yet.',mark:'⌁',items:queue.filter(a=>a.kind==='link')},
+    ];
+    $('todaySummary').textContent=queue.length?`${new Set(queue.map(a=>a.url)).size} people need attention. Replies first, then due follow-ups.`:'Nothing due in saved history. Check visible previews for recent replies.';
+    const rowHtml=a=>{
+      const when=a.date?humanDate(a.date):a.at?new Date(a.at*1000).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'}):'Date unknown';
+      const linkedin=/^https?:/i.test(a.url)?`<a class="sk-button mini" href="${esc(a.url)}" target="_blank" rel="noopener">LinkedIn ↗</a>`:'';
+      return `<div class="action-row"><button type="button" class="action-main" data-open="${esc(a.url)}"><strong>${esc(a.name)}</strong><span>${esc(a.reason)}</span><small>${esc(when)} · ${esc(a.stage)}</small></button><div class="action-buttons"><button type="button" class="sk-button mini" data-open="${esc(a.url)}">Open</button>${linkedin}</div></div>`;
+    };
+    const visible=queue.slice(0,attentionLimit);
+    $('nextActions').innerHTML=visible.length?groups.map(g=>{
+      const rows=g.items.filter(a=>visible.includes(a));
+      if(!rows.length)return '';
+      const groupAction=g.kind==='followup'&&dueCount?'<button type="button" class="sk-button mini" data-due-batch>Prepare due batch</button>':g.kind==='link'?'<button type="button" class="sk-button mini" data-scan>Check previews</button>':'';
+      return `<section class="action-group"><div class="action-group-head"><span class="attention-mark ${g.kind}">${g.mark}</span><div><h4>${g.label} <b>${g.items.length}</b></h4><p>${g.hint}</p></div>${groupAction}</div>${rows.map(rowHtml).join('')}</section>`;
+    }).join(''):'<div class="quiet-empty spacious"><strong>Nothing needs you right now.</strong><p>Recent replies and due follow-ups will appear here. Check visible previews to refresh.</p></div>';
     if(queue.length>attentionLimit){$('nextActions').insertAdjacentHTML('beforeend',`<button type="button" class="sk-button load-more" id="moreAttention">Show 40 more · ${queue.length-attentionLimit} remaining</button>`);$('moreAttention').onclick=()=>{attentionLimit+=40;render(contacts,previews);};}
     $('nextActions').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>open(b.dataset.open));
-    const replyCount=queue.filter(a=>a.kind==='reply').length,promiseCount=queue.filter(a=>a.kind==='promise').length;
-    $('attentionCount').textContent=queue.length+' actions · newest replies, oldest due dates first';
-    const nowSeconds=Date.now()/1000;
+    $('nextActions').querySelectorAll('[data-due-batch]').forEach(b=>b.onclick=()=>document.getElementById('dueBatch')?.click());
+    $('nextActions').querySelectorAll('[data-scan]').forEach(b=>b.onclick=()=>document.getElementById('scanFromApp')?.click());
+    const replyCount=queue.filter(a=>a.kind==='reply').length;
+    $('attentionCount').textContent=queue.length+' actions · replies first, then due follow-ups';
     const stats=[
       ['replied',replyCount,'Replies waiting','Read and answer personally'],
-      ['due',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&c.due>0&&c.due<=nowSeconds).length,'Follow-ups due','Reminders that have come due'],
+      ['due',dueCount,'Follow-ups due','Reminders that have come due'],
       ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply').length,'Awaiting reply','You reached out; no reply yet'],
       ['new',contacts.filter(c=>c.status==='new').length,'Not contacted','Ready for an opener'],
       ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link','Inbox previews without a message link'],
