@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const labels = {new:'Not contacted',no_reply:'Awaiting reply',replied:'Replied',dnc:'Do not contact',needs_check:'Needs a check'};
-  let workflowState = {}, inboxPreviews = [], contacts = [], selected = '', busy = false, pendingDetail = false, limit = 80, revision = "", searchTimer;
+  let workflowState = {}, inboxPreviews = [], contacts = [], selected = '', detailFor = '', busy = false, pendingDetail = false, limit = 80, revision = "", searchTimer;
   const displayName=c=>(c.name||'Unnamed contact').split(/\s+Status is\s+/i)[0].trim();
   const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const firstDay=c=>[...(c.sent_dates||[]),c.first_sent_date].filter(Boolean).sort()[0]||'';
@@ -12,7 +12,7 @@
   const delivery=c=>c.delivery==='seen'?'Seen by recipient':c.delivery==='sent'?'Sent · no seen receipt':'No read receipt recorded for your last message';
   document.querySelector('.dashboard-grid').insertAdjacentHTML('afterend',`<article class="card outreach-calendar"><div class="section-heading"><div><span class="eyebrow">OUTREACH HISTORY</span><h3>When conversations began</h3></div><div class="calendar-options"><select id="calendarMode" aria-label="Calendar activity"><option value="first">First outreach</option><option value="all">All sends</option></select><select id="calendarYear" aria-label="Calendar year"></select></div></div><p class="subtle">First outreach uses the earliest recorded sending day. Select a day to see those contacts.</p><div class="calendar-scroll"><div id="calendarMonths" class="calendar-months"></div><div id="outreachCalendar" class="heatmap" aria-label="Outreach activity calendar"></div></div><div class="calendar-footer"><span id="calendarSummary"></span><span class="calendar-key">Less <i></i><i></i><i></i><i></i> More</span></div><div id="batchInsight" class="batch-insight"></div></article>`);
   $('memorySearch').closest('.followup-toolbar').insertAdjacentHTML('afterend',`<div class="batch-toolbar"><label><select id="dateBasis" aria-label="Filter date type"><option value="message">Latest message day</option><option value="sent">Sending day</option></select> <input id="batchDate" type="date" class="inp"></label><button type="button" id="clearBatch" class="sk-button">All dates</button><span id="batchSummary" role="status"></span></div>`);
-  $('secondaryTools').append($('copyTargets'),document.querySelector('.followup-toolbar a'));
+  $('secondaryTools').append($('copyTargets'));
   $('secondaryTools').insertAdjacentHTML('beforeend','<button type="button" id="resetWorkspace" class="sk-button">Reset workspace…</button>');
   $('memoryFilter').insertAdjacentHTML('beforeend','<option value="seen">Seen by recipient</option><option value="sent">Sent · no seen receipt</option><option value="uncaptured">Needs a link</option>');
   $('memoryContacts').closest('.conversation-layout').insertAdjacentHTML('afterend','<article class="card" id="inboxPreviewPanel" hidden><div class="section-heading"><h3>Inbox previews</h3><span id="inboxPreviewCount" class="subtle"></span></div><p class="subtle">These conversations were read from the inbox list. Their message links and full history are not available yet; they are excluded from sending batches.</p><div id="inboxPreviewRows"></div></article>');
@@ -37,33 +37,75 @@
   }
   function action(id, fn) { $(id).onclick = async () => { const b=$(id); b.disabled=true; try { await fn(); } catch(e) { $('memoryError').textContent=e.message; } finally { b.disabled=false; } }; }
   function navigate(view) { document.querySelector(`[data-view="${view}"]`).click(); }
-  $('memoryFilter').insertAdjacentHTML('afterend','<select id="relationshipStage" aria-label="Relationship stage"><option value="">All stages</option>'+['Connected','Conversation started','Qualified','Call arranged','Opportunity','Nurture'].map(s=>'<option>'+s+'</option>').join('')+'</select>');
   $('relationshipStage').onchange=()=>{limit=80;renderList();};
   function rows() { const q=$('memorySearch').value.toLowerCase(), filter=$('memoryFilter').value; return contacts.filter(c => (!$('relationshipStage').value||workflowState[c.url]?.stage===$('relationshipStage').value) && cohort(c) && (filter==='all'||(filter==='due'?due(c):filter==='replied'?repliedLive(c):filter==='no_reply'?(!c.preview_only&&c.status==='no_reply'&&!repliedLive(c)):filter==='seen'||filter==='sent'?c.delivery===filter:filter==='uncaptured'?c.preview_only:c.status===filter)) && `${c.name} ${c.summary||''} ${c.action||''}`.toLowerCase().includes(q)).sort((a,b)=>(workflowState[b.url]?.latest_date||'').slice(0,10).localeCompare((workflowState[a.url]?.latest_date||'').slice(0,10))||(workflowState[a.url]?.inbox_rank??Infinity)-(workflowState[b.url]?.inbox_rank??Infinity)||(workflowState[b.url]?.latest_at||0)-(workflowState[a.url]?.latest_at||0)||displayName(a).localeCompare(displayName(b))); }
   function renderFollowupSummary(){
     const el=$('followupSummary'); if(!el)return;
-    const active=$('memoryFilter').value;
-    const chips=[
-      ['replied',contacts.filter(repliedLive).length,'Replies'],
-      ['due',contacts.filter(due).length,'Due now'],
-      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!repliedLive(c)).length,'Awaiting reply'],
-      ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link'],
-      ['all',contacts.length,'All conversations'],
+    const active=$('memoryFilter').value, total=Math.max(1,contacts.length);
+    const replied=contacts.filter(repliedLive).length;
+    const dueNow=contacts.filter(due).length;
+    const awaiting=contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!repliedLive(c)).length;
+    const needsLink=contacts.filter(c=>c.preview_only).length;
+    const cards=[
+      {key:'replied',label:'Replies',hint:'Answer personally',icon:'reply',tone:'green',value:replied},
+      {key:'due',label:'Due now',hint:'Follow-ups ready',icon:'clock',tone:'amber',value:dueNow},
+      {key:'no_reply',label:'Awaiting reply',hint:'Sent, no answer yet',icon:'send',tone:'blue',value:awaiting},
+      {key:'uncaptured',label:'Needs a link',hint:'Inbox previews',icon:'link',tone:'slate',value:needsLink},
+      {key:'all',label:'All conversations',hint:'Full saved history',icon:'users',tone:'neutral',value:contacts.length},
     ];
-    el.innerHTML=chips.map(([f,n,t])=>`<button type="button" class="summary-chip${active===f?' on':''}" data-summary-filter="${f}"><strong>${n}</strong><span>${t}</span></button>`).join('');
+    el.innerHTML=cards.map(c=>`<button type="button" class="fu-kpi tone-${c.tone}${active===c.key?' on':''}" data-summary-filter="${c.key}" aria-pressed="${active===c.key}"><span class="fu-kpi-icon">${window.ico?window.ico(c.icon):''}</span><span class="fu-kpi-copy"><strong>${c.value.toLocaleString()}</strong><span>${c.label}</span><small>${c.hint}</small></span><span class="fu-kpi-bar"><i style="width:${Math.max(2,Math.round(c.value/total*100))}%"></i></span></button>`).join('');
     el.querySelectorAll('[data-summary-filter]').forEach(b=>b.onclick=()=>{$('memoryFilter').value=b.dataset.summaryFilter;limit=80;renderList();});
   }
+  const BUCKETS=[
+    {key:'reply',label:'Reply personally',tone:'green',test:c=>repliedLive(c)},
+    {key:'due',label:'Due now',tone:'amber',test:c=>due(c)},
+    {key:'link',label:'Needs a link',tone:'slate',test:c=>c.preview_only},
+    {key:'awaiting',label:'Awaiting reply',tone:'blue',test:c=>c.status==='no_reply'},
+    {key:'new',label:'Not contacted',tone:'violet',test:c=>c.status==='new'},
+    {key:'blocked',label:'Do not contact',tone:'red',test:c=>c.status==='dnc'},
+    {key:'other',label:'Review',tone:'neutral',test:()=>true},
+  ];
+  const rowTone=c=>repliedLive(c)?'green':due(c)?'amber':c.preview_only?'slate':c.status==='no_reply'?'blue':c.status==='new'?'violet':c.status==='dnc'?'red':'neutral';
+  function rowHtml(c){
+    const stage=workflowState[c.url]?.stage||'Connected';
+    const latest=workflowState[c.url]?.latest_date?`Latest ${dayLabel(workflowState[c.url].latest_date.slice(0,10))}`:'';
+    const first=firstDay(c)?`First sent ${dayLabel(firstDay(c))}`:'';
+    const snippet=workflowState[c.url]?.latest_text||c.preview||c.summary||c.messages?.at(-1)?.text||'No conversation captured yet';
+    return `<button type="button" class="conversation-row tone-${rowTone(c)} ${selected===c.url?'selected':''}" data-contact="${escape(c.url)}" title="${escape(rowReason(c))}"><span class="fu-avatar">${escape(initials(displayName(c)))}${c.unread?'<i class="fu-unread"></i>':''}</span><span class="conversation-copy"><span class="row-top"><strong>${escape(displayName(c))}</strong>${rowNext(c)}</span><span class="row-snippet">${escape(snippet)}</span><span class="row-meta"><span class="fu-stage">${escape(stage)}</span>${latest?`<span>${escape(latest)}</span>`:''}${first?`<span>${escape(first)}</span>`:''}${c.preview_only?'<span>Preview only</span>':''}</span></span><span class="fu-chevron">›</span></button>`;
+  }
   function renderList() {
-    const filtered=rows(),scrollTop=$('memoryContacts').scrollTop;$('conversationCount').textContent=`${filtered.length} selectable conversations · ${contacts.filter(c=>c.preview_only).length} preview-only conversations included · ${contacts.filter(due).length} due for follow-up`; $('memoryContacts').innerHTML=filtered.length ? filtered.slice(0,limit).map(c=>`<button type="button" class="conversation-row ${selected===c.url?'selected':''}" data-contact="${escape(c.url)}"><span class="avatar">${escape(initials(displayName(c)))}</span><span class="conversation-copy"><span class="row-top"><strong>${escape(displayName(c))}</strong>${rowNext(c)}</span><span class="list-stage">${escape(workflowState[c.url]?.stage||'Connected')}${c.preview_only?' · Preview only':c.inbox_match==='Full-name match; recipient link not verified'?' · Name-matched preview':''}</span><span>${escape(workflowState[c.url]?.latest_text||c.preview||c.summary||c.messages?.at(-1)?.text||'No conversation captured yet')}</span><small class="row-reason">${escape(rowReason(c))}${c.unread?' · Unread':''}<span class="row-date">${workflowState[c.url]?.latest_date?'Latest '+escape(dayLabel(workflowState[c.url].latest_date.slice(0,10))):''}${firstDay(c)?(workflowState[c.url]?.latest_date?' · ':'')+'First sent '+escape(dayLabel(firstDay(c))):''}</span></small></span><span class="row-chevron">›</span></button>`).join('') : '<div class="empty-state"><h3>No conversations match these filters</h3><p>Try All dates, All stages or another status. Latest message day and Sending day refer to different events.</p></div>';
-    if(filtered.length>limit){$('memoryContacts').insertAdjacentHTML('beforeend',`<button type="button" class="sk-button load-more" id="moreContacts">Show more · ${filtered.length-limit} remaining</button>`);$('moreContacts').onclick=()=>{limit+=80;renderList();};}
-    $('batchSummary').textContent=`${filtered.length} contacts · ${filtered.filter(due).length} due · newest messages first`;
-    document.querySelectorAll('[data-quick-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.quickFilter===$('memoryFilter').value)));
+    const filtered=rows(),scrollTop=$('memoryContacts').scrollTop;
+    if(!filtered.some(c=>c.url===selected))selected=filtered[0]?.url||'';
+    const replyTotal=contacts.filter(repliedLive).length,dueTotal=contacts.filter(due).length;
+    $('conversationCount').textContent=`${filtered.length.toLocaleString()} conversation${filtered.length===1?'':'s'} · ${dueTotal.toLocaleString()} need follow-up · ${replyTotal.toLocaleString()} repl${replyTotal===1?'y':'ies'}`;
+    const shown=filtered.slice(0,limit);
+    const buckets=new Map(BUCKETS.map(b=>[b.key,[]]));
+    for(const c of shown){const b=BUCKETS.find(x=>x.test(c))||BUCKETS[BUCKETS.length-1];buckets.get(b.key).push(c);}
+    const groups=BUCKETS.map(b=>({...b,items:buckets.get(b.key)})).filter(g=>g.items.length);
+    let html='';
+    if(!shown.length){
+      html='<div class="fu-list-empty"><span class="fu-empty-icon">'+(window.ico?window.ico('search'):'')+'</span><h3>No matches</h3><p>Try another status, stage or search term.</p><button type="button" class="sk-button" id="fuClearFilters">Clear filters</button></div>';
+    }else if(groups.length===1){
+      html=groups[0].items.map(rowHtml).join('');
+    }else{
+      html=groups.map(g=>`<div class="fu-group"><span class="fu-group-dot tone-${g.tone}"></span>${escape(g.label)}<b>${g.items.length}</b></div>`+g.items.map(rowHtml).join('')).join('');
+    }
+    $('memoryContacts').innerHTML=html;
+    if(!selected){
+      $('contactDetail').innerHTML='<div class="fu-empty"><span class="fu-empty-icon">'+(window.ico?window.ico('inbox'):'')+'</span><h3>Choose a conversation</h3><p>Their history, next step and reminder will appear here.</p><button type="button" class="sk-button" data-go-filter="all">Show all conversations</button></div>';
+      detailFor='';
+    }
+    const clear=$('fuClearFilters');if(clear)clear.onclick=()=>{$('memorySearch').value='';$('memoryFilter').value='all';$('relationshipStage').value='';$('batchDate').value='';limit=80;renderList();renderInboxPreviews();renderCalendar();};
+    if(filtered.length>limit){$('memoryContacts').insertAdjacentHTML('beforeend',`<button type="button" class="sk-button load-more" id="moreContacts">Show 80 more · ${(filtered.length-limit).toLocaleString()} remaining</button>`);$('moreContacts').onclick=()=>{limit+=80;renderList();};}
+    $('batchSummary').textContent=`${filtered.length.toLocaleString()} contacts · ${filtered.filter(due).length} due · newest messages first`;
+    $('fuListCount').textContent=`${shown.length.toLocaleString()} of ${filtered.length.toLocaleString()} shown`;
     $('memoryContacts').scrollTop=scrollTop;
-    $('memoryContacts').querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>{selected=b.dataset.contact;renderList();renderDetail().then(()=>{if(matchMedia('(max-width:760px)').matches)$('contactDetail').scrollIntoView({block:'start'});});});
+    $('memoryContacts').querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>{selected=b.dataset.contact;renderList();if(matchMedia('(max-width:900px)').matches)$('contactDetail').scrollIntoView({block:'start'});});
     renderFollowupSummary();
+    if(selected&&detailFor!==selected)renderDetail().catch(e=>{$('memoryError').textContent=e.message;});
   }
   async function renderDetail() {
-    const url=selected;if(!url)return;let c;try{c=await api('/detail?url='+encodeURIComponent(url));}catch(e){$('memoryError').textContent=e.message;return;}if(selected!==url)return;
+    const url=selected;if(!url)return;let c;try{c=await api('/detail?url='+encodeURIComponent(url));}catch(e){$('memoryError').textContent=e.message;return;}if(selected!==url)return;detailFor=url;
     if(c.preview_only){
       $('contactDetail').innerHTML=`<div class="detail-heading"><span class="avatar large">${escape(initials(c.name))}</span><div><h3>${escape(c.name)}</h3><span class="status-pill ${escape(c.status)}">${escape(labels[c.status])}</span></div></div><h4>Latest inbox preview</h4><p>${escape(c.preview)}</p><div class="next-step"><span class="eyebrow">AUTOMATED OUTREACH BLOCKED</span><p>${c.status==='replied'||c.status==='dnc'?'A reply or opt-out is recorded. Automatic outreach is blocked.':'No verified message link is available. Link this preview to a conversation before preparing outreach.'}</p></div><h4>Conversation history</h4><p>Not captured yet. Keep this person's row loaded in your LinkedIn inbox, then capture it below. Opening the conversation may mark it read.</p>${['replied','dnc'].includes(c.status)?'<button type="button" class="sk-button primary" id="captureReply">Capture this replied conversation</button>':'<button type="button" class="sk-button primary" id="scanPreviewLink">Check previews now</button><p class="subtle">Keep their row visible in your LinkedIn inbox. Checking previews never opens the conversation.</p>'}`;
       if($('captureReply'))action('captureReply',async()=>{await api('/command',{action:'capture_replies',preview_key:c.preview_key});$('memoryError').textContent='Capture requested. Keep the LinkedIn inbox open; this conversation may be marked read.';});if($('scanPreviewLink'))action('scanPreviewLink',async()=>{await api('/command',{action:'rescan'});$('memoryError').textContent='Preview check requested. Keep the LinkedIn inbox open; no conversation will be opened.';});window.Workspace.detail(c);return;
@@ -116,7 +158,7 @@
       workflowState=window.Workspace.accept(leads);contacts=nextContacts;inboxPreviews=j.previews||[];
       if(selected.startsWith('preview:')&&!contacts.some(c=>c.url===selected)){const linked=contacts.find(c=>c.preview_keys?.includes(selected.slice(8)));if(linked){selected=linked.url;detail=true;}}
       renderDashboard(j.monitor);
-      if(changed||detail){renderInboxPreviews();$('inboxPreviewPanel').hidden=true;renderCalendar();renderList();window.Workspace.render(contacts,inboxPreviews);}
+      if(changed||detail){renderInboxPreviews();$('inboxPreviewPanel').hidden=true;renderCalendar();detailFor='';renderList();window.Workspace.render(contacts,inboxPreviews);}
       revision=nextRevision;
       $('dashboardNotice').hidden=true;
       if(detail)await renderDetail();
@@ -138,6 +180,8 @@
   $('secondaryTools').insertAdjacentHTML('beforeend','<button type="button" id="captureReplies" class="sk-button">Capture replied conversations (marks read)</button>');
   action('captureReplies',async()=>{await api('/command',{action:'capture_replies'});$('memoryError').textContent='Capturing loaded replied conversations. They may be marked read; no messages will be sent.';});
   action('refreshMemory',()=>refresh(true));action('dashboardFollowups',()=>navigate('followups'));
+  action('fuScan',async()=>{await api('/command',{action:'rescan'});$('memoryError').textContent='Preview check requested. Keep your LinkedIn inbox open; no conversation will be opened.';});
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-go-filter]');if(!b)return;$('memoryFilter').value=b.dataset.goFilter;limit=80;renderList();});
   action('dueBatch',()=>{const list=rows().filter(c=>due(c)&&workflowState[c.url]?.stage!=='Nurture'&&!c.pending_delivery);if(!list.length)throw Error('No unanswered contacts are due yet. Add a reminder to set the next follow-up date.');$('names').value=list.map(c=>c.name).join('\n');$('urls').value=list.map(c=>c.url).join('\n');window.followupBatch=true;navigate('setup');$('memoryError').textContent=`${list.length} due contacts prepared. Review the batch to start.`;});
   $('memorySearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{limit=80;renderList();renderInboxPreviews();},150);};$('memoryFilter').onchange=()=>{limit=80;renderList();};
   $('dateBasis').onchange=$('batchDate').onchange=()=>{limit=80;renderList();renderInboxPreviews();renderCalendar();};$('clearBatch').onclick=()=>{$('batchDate').value='';renderList();renderInboxPreviews();renderCalendar();};$('calendarYear').onchange=renderCalendar;$('calendarMode').onchange=()=>{renderCalendar();renderList();};
