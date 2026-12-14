@@ -3,6 +3,7 @@ import threading
 import time
 from urllib.parse import urlparse
 import memory
+import profiles
 import sending_reader
 
 stop_event=threading.Event()
@@ -153,6 +154,6 @@ def start(api,data):
             db.execute("INSERT OR REPLACE INTO settings VALUES ('own_name',?)",(own_name,))
         stop_event.clear()
         progress.update(running=True,done=0,total=len(rows),results=[],current='',error='',stopped=False,started_at=time.time(),run_id=str(time.time_ns()))
-        thread=threading.Thread(target=run,args=(api,rows,cookie,own_name,bool(data.get('full_history'))),daemon=True)
+        thread=threading.Thread(target=profiles.bind(run),args=(api,rows,cookie,own_name,bool(data.get('full_history'))),daemon=True)
         thread.start()
     return snapshot()

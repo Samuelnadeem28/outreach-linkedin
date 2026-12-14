@@ -15,18 +15,20 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
 from flask import jsonify, request, Response
+import profiles
 
 ROOT = Path(__file__).resolve().parent / 'data'
 ROOT.mkdir(exist_ok=True)
-DB = ROOT / 'memory.sqlite3'
 _ready_databases = set()
 _database_init_lock = threading.Lock()
 
 @contextmanager
 def connect():
-    db = sqlite3.connect(DB, timeout=20)
+    path = profiles.current_db()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=20)
     try:
-        key = str(DB.resolve())
+        key = str(path.resolve())
         if key not in _ready_databases:
             with _database_init_lock:
                 if key not in _ready_databases:
@@ -670,8 +672,11 @@ def mark_sent(url, text=None, name=None, source_url=None):
 
 def attach(app, summarize):
     import workflow
+    profiles.attach(app)
     workflow.attach(app)
-    repair_outreach_names()
+    # The old single-workspace database is moved to the recycle bin and never
+    # copied into a profile: outreach cannot see or message it until restored.
+    profiles.migrate_legacy_workspace()
     workspace_lock = threading.RLock()
     def locked(fn):
         @wraps(fn)
@@ -680,26 +685,40 @@ def attach(app, summarize):
                 return fn(*args, **kwargs)
         return wrapper
 
-    # A recoverable, one-time consolidation of previously separate URL records.
-    with connect() as db:
-        migrated = db.execute("SELECT 1 FROM settings WHERE key='identity-v2'").fetchone()
-        if not migrated:
-            with sqlite3.connect(ROOT / ('before-identity-v2-' + str(int(time.time())) + '.sqlite3')) as backup:
-                db.backup(backup)
-            db.execute('BEGIN IMMEDIATE')
-            consolidate(db)
-            db.execute('INSERT INTO settings VALUES (?,?)', ('identity-v2', 'done'))
-
-    # One-time split of contacts that older builds merged through thread/new URLs.
-    with connect() as db:
-        repaired_identities = db.execute("SELECT 1 FROM settings WHERE key='identity-v3'").fetchone()
-        if not repaired_identities:
-            with sqlite3.connect(ROOT / ('before-identity-v3-' + str(int(time.time())) + '.sqlite3')) as backup:
-                db.backup(backup)
-    if not repaired_identities:
-        repair_shared_recipient_aliases()
+    def prepare_profile(profile_id):
+        repair_outreach_names()
+        # A recoverable, one-time consolidation of previously separate URL records.
         with connect() as db:
-            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('identity-v3', 'done'))
+            migrated = db.execute("SELECT 1 FROM settings WHERE key='identity-v2'").fetchone()
+            if not migrated:
+                with sqlite3.connect(profiles.current_db().parent / ('before-identity-v2-' + str(int(time.time())) + '.sqlite3')) as backup:
+                    db.backup(backup)
+                db.execute('BEGIN IMMEDIATE')
+                consolidate(db)
+                db.execute('INSERT INTO settings VALUES (?,?)', ('identity-v2', 'done'))
+
+        # One-time split of contacts that older builds merged through thread/new URLs.
+        with connect() as db:
+            repaired_identities = db.execute("SELECT 1 FROM settings WHERE key='identity-v3'").fetchone()
+            if not repaired_identities:
+                with sqlite3.connect(profiles.current_db().parent / ('before-identity-v3-' + str(int(time.time())) + '.sqlite3')) as backup:
+                    db.backup(backup)
+        if not repaired_identities:
+            repair_shared_recipient_aliases()
+            with connect() as db:
+                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('identity-v3', 'done'))
+        with connect() as db:
+            db.execute('INSERT OR IGNORE INTO settings VALUES (?,?)', ('token', secrets.token_urlsafe(32)))
+            # Each identity gets its own stable generation. A Chrome extension
+            # paired to a different account (or to the old shared workspace)
+            # must clear its cached leads before it can sync here.
+            if not db.execute("SELECT 1 FROM settings WHERE key='generation'").fetchone():
+                seed = int(hashlib.sha256(profile_id.encode()).hexdigest()[:7], 16) or 1
+                db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('generation', str(seed)))
+
+    for profile_id in profiles.profile_ids():
+        with profiles.activate(profile_id):
+            prepare_profile(profile_id)
     summary_lock = threading.Lock()
     def summarize_pending():
         if not summary_lock.acquire(blocking=False):
@@ -732,9 +751,6 @@ def attach(app, summarize):
                             db.execute('UPDATE contacts SET data=? WHERE url=?', (json.dumps(current), c['url']))
         finally:
             summary_lock.release()
-
-    with connect() as db:
-        db.execute('INSERT OR IGNORE INTO settings VALUES (?,?)', ('token', secrets.token_urlsafe(32)))
 
     @app.before_request
     def memory_security():
@@ -797,8 +813,8 @@ def attach(app, summarize):
         if request.get_json().get('confirm') != 'RESET':
             return jsonify(error='Type RESET to archive the workspace.'), 400
         with connect() as db:
-            backup_name = 'before-workspace-reset-' + str(time.time_ns()) + '.sqlite3'
-            with sqlite3.connect(ROOT / backup_name) as backup:
+            backup_name = 'workspace-reset-' + time.strftime('%Y%m%d-%H%M%S') + '-' + profiles.current_profile_id() + '.sqlite3'
+            with sqlite3.connect(profiles.archive_dir() / backup_name) as backup:
                 db.backup(backup)
             db.execute('BEGIN IMMEDIATE')
             for url, raw in db.execute('SELECT url,data FROM contacts').fetchall():
@@ -927,7 +943,7 @@ def attach(app, summarize):
             commands = [c for c in (json.loads(row[0]) if row else []) if c['id'] not in acknowledged and time.time() - c['created'] < 3600]
             db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('commands', json.dumps(commands)))
         if data.get('summarize'):
-            threading.Thread(target=summarize_pending, daemon=True).start()
+            threading.Thread(target=profiles.bind_with(profiles.current_profile_id(), summarize_pending), daemon=True).start()
         targets = []
         for c in (all_contacts() if data.get('include_targets', True) else []):
             if c.get('archived'):

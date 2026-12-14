@@ -1,0 +1,202 @@
+/* Today dashboard — same visual language as the Follow-ups workspace. */
+
+#view-dashboard{
+  font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:#18231d;
+}
+#view-dashboard .dash-hero{padding:30px 34px 28px}
+#view-dashboard .dash-hero h2{font-size:38px;letter-spacing:-1.6px}
+#view-dashboard .dash-kpis{margin-bottom:16px}
+
+/* Stats use the shared KPI cards, plus a violet tone for "new". */
+:is(#view-followups,#view-dashboard) .fu-kpi.tone-violet{--tone:#6a5a8e;--tone-l:#f1eef8}
+
+/* ---------- Panels ---------- */
+#view-dashboard .fu-panel{
+  margin:0 0 20px;padding:24px 26px;border:1px solid #e5ebe6;border-radius:18px;background:#fff;
+  box-shadow:0 20px 44px -38px rgba(24,52,38,.4);
+}
+#view-dashboard .fu-panel .section-heading{margin-bottom:18px;align-items:flex-start;gap:14px}
+#view-dashboard .fu-panel .section-heading h3{
+  margin:0;font-family:"Manrope","Inter",sans-serif;font-size:17px;font-weight:700;
+  letter-spacing:-.35px;color:#203029;
+}
+#view-dashboard .fu-panel .section-heading .subtle{font-size:10.5px;line-height:1.5;color:#85948a;max-width:46ch;text-align:right}
+#view-dashboard .fu-panel .eyebrow{display:block;margin-bottom:5px;font-size:9.5px;font-weight:700;letter-spacing:1.7px;color:#7b8b81}
+#view-dashboard #dashboardNotice{margin:-4px 0 14px;font-size:11.5px}
+
+/* ---------- Relationship pipeline ---------- */
+#view-dashboard .pipeline-section{margin:0 0 20px}
+#view-dashboard #relationshipPipeline{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;
+  border:0;border-radius:0;background:transparent;overflow:visible;
+}
+#view-dashboard #relationshipPipeline button{
+  --stage:#2f6b4f;--stage-l:#eef6f1;
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+  min-height:0;padding:16px 14px 15px;border:1px solid #e5ebe6;border-radius:14px;background:#fff;
+  text-align:left;cursor:pointer;overflow:hidden;
+  transition:transform .18s cubic-bezier(.23,1,.32,1),border-color .18s,box-shadow .18s;
+}
+#view-dashboard #relationshipPipeline button::before{
+  content:"";position:absolute;left:14px;right:14px;top:0;height:3px;border-radius:0 0 4px 4px;
+  background:var(--stage);opacity:.7;
+}
+#view-dashboard #relationshipPipeline button.tone-0{--stage:#2f8a63;--stage-l:#edf7f1}
+#view-dashboard #relationshipPipeline button.tone-1{--stage:#3d7f8f;--stage-l:#eef6f8}
+#view-dashboard #relationshipPipeline button.tone-2{--stage:#4d84ad;--stage-l:#eff5fa}
+#view-dashboard #relationshipPipeline button.tone-3{--stage:#b4873f;--stage-l:#fbf5ea}
+#view-dashboard #relationshipPipeline button.tone-4{--stage:#7d6ba0;--stage-l:#f4f1f9}
+#view-dashboard #relationshipPipeline button.tone-5{--stage:#74828f;--stage-l:#f2f5f7}
+#view-dashboard #relationshipPipeline button:hover{transform:translateY(-3px);border-color:#d4e0d7;box-shadow:0 16px 30px -24px rgba(24,52,38,.5)}
+#view-dashboard #relationshipPipeline button:focus-visible{outline:2px solid var(--stage);outline-offset:2px}
+#view-dashboard #relationshipPipeline .stage-label{
+  font-size:10px;font-weight:700;line-height:1.35;letter-spacing:.55px;text-transform:uppercase;
+  color:#6b7d70;min-height:0;
+}
+#view-dashboard #relationshipPipeline strong{
+  font-family:"Manrope","Inter",sans-serif;font-size:27px;font-weight:700;line-height:1;
+  letter-spacing:-1px;color:#1d2c23;font-variant-numeric:tabular-nums;
+}
+#view-dashboard #relationshipPipeline .pipe-bar{
+  display:block;width:100%;height:4px;margin-top:3px;border-radius:99px;background:#f1f4f1;overflow:hidden;
+}
+#view-dashboard #relationshipPipeline .pipe-bar i{
+  display:block;height:100%;border-radius:99px;background:var(--stage);opacity:.55;
+  transition:width .5s cubic-bezier(.23,1,.32,1);
+}
+
+/* ---------- Dashboard grid ---------- */
+#view-dashboard .dashboard-grid{
+  display:grid;grid-template-columns:minmax(0,1.32fr) minmax(300px,1fr);gap:20px;margin:0;
+}
+#view-dashboard .dashboard-grid .fu-panel{margin-bottom:20px}
+
+/* ---------- Attention list ---------- */
+#view-dashboard .action-group{padding:14px 0 4px;border-top:1px solid #eef2ee}
+#view-dashboard .action-group:first-child{border-top:0;padding-top:0}
+#view-dashboard .action-group-head{gap:12px;padding:2px 0 10px;align-items:center}
+#view-dashboard .action-group-head h4{
+  margin:0;font-family:"Manrope","Inter",sans-serif;font-size:13.5px;font-weight:700;color:#21322a;
+}
+#view-dashboard .action-group-head h4 b{
+  display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:6px;padding:0 6px;
+  border-radius:99px;background:#f0f4f0;color:#5d7164;font-size:10px;font-weight:700;
+}
+#view-dashboard .action-group-head p{margin:2px 0 0;font-size:10.5px;line-height:1.5;color:#8a988e}
+#view-dashboard .attention-mark{
+  display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;
+  background:#eef3ef;color:#3d6b52;font-size:15px;font-weight:700;
+}
+#view-dashboard .attention-mark.reply{background:#e9f5ee;color:#237a57}
+#view-dashboard .attention-mark.followup{background:#fbf2e2;color:#a06d22}
+#view-dashboard .attention-mark.link{background:#eef2f6;color:#5b6b7a}
+#view-dashboard .action-row{
+  display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid transparent;
+  border-radius:12px;border-top:0;transition:background .14s,border-color .14s;
+}
+#view-dashboard .action-row:hover{background:#f8faf8;border-color:#eef2ee}
+#view-dashboard .action-main{gap:2px}
+#view-dashboard .action-main strong{font-size:13px;font-weight:650;color:#22332a}
+#view-dashboard .action-main span{font-size:11.5px;line-height:1.5;color:#6f8075}
+#view-dashboard .action-main small{font-size:10px;color:#93a198}
+#view-dashboard .action-buttons{display:flex;align-items:center;gap:6px;flex:none}
+#view-dashboard .sk-button.mini{
+  min-height:30px;padding:6px 10px;border-radius:8px;font-size:10.5px;font-weight:600;
+  border-color:#e2e9e4;background:#fff;color:#50655a;
+}
+#view-dashboard .sk-button.mini:hover{background:#f4f8f5;border-color:#cfdad3}
+#view-dashboard .quiet-empty{font-size:11.5px;line-height:1.7;color:#85948a;padding:18px 0}
+#view-dashboard .quiet-empty.spacious{padding:30px 0 34px;text-align:center}
+#view-dashboard .quiet-empty strong{font-family:"Manrope","Inter",sans-serif;font-size:16px;color:#3d5345;font-weight:700}
+
+/* ---------- Extension connection ---------- */
+#view-dashboard .fu-connection-state{
+  margin:0 0 12px;font-family:"Manrope","Inter",sans-serif;font-size:17px;font-weight:650;
+  line-height:1.35;letter-spacing:-.3px;color:#24382c;
+}
+#view-dashboard .status-pill{font-size:9.5px;font-weight:700;letter-spacing:.45px;text-transform:uppercase}
+#view-dashboard .monitor-metrics{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  border:0;padding:0;margin:10px 0 0;
+}
+#view-dashboard .monitor-metrics span{
+  display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:10px;
+  background:#f5f8f5;border:1px solid #edf2ee;font-size:9.5px;font-weight:600;
+  letter-spacing:.5px;text-transform:uppercase;color:#7d8b83;
+}
+#view-dashboard .monitor-metrics strong{
+  font-family:"Manrope","Inter",sans-serif;font-size:17px;font-weight:700;letter-spacing:-.4px;
+  text-transform:none;color:#2b3d32;font-variant-numeric:tabular-nums;
+}
+#view-dashboard .fu-details{margin-top:12px;padding-top:11px;border-top:1px solid #edf2ee}
+#view-dashboard .fu-details>summary{
+  display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;
+  font-size:11.5px;font-weight:600;color:#5f7166;
+}
+#view-dashboard .fu-details>summary::-webkit-details-marker{display:none}
+#view-dashboard .fu-details>summary::before{
+  content:"›";display:inline-block;color:#93a198;transition:transform .15s;
+}
+#view-dashboard .fu-details[open]>summary::before{transform:rotate(90deg)}
+#view-dashboard #monitorHelp{margin:10px 0 0;font-size:11px;line-height:1.55;color:#85948a}
+#view-dashboard .detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 2px}
+#view-dashboard .detail-actions .sk-button{min-height:34px;font-size:11px;padding:7px 11px;border-radius:9px}
+#view-dashboard #pairToken{
+  display:block;margin-top:9px;padding:9px 11px;border-radius:9px;
+  background:#f5f8f5;border:1px dashed #dbe5dd;font:10.5px ui-monospace,SFMono-Regular,monospace;
+  color:#4c6155;word-break:break-all;
+}
+#view-dashboard #pairToken:empty{display:none}
+#view-dashboard #scanEvents .activity-row{padding:9px 0;font-size:11px;border-bottom:1px solid #f0f4f0}
+#view-dashboard #scanEvents .activity-row:last-child{border-bottom:0}
+#view-dashboard #scanEvents time{font-size:9.5px;color:#93a198}
+
+/* ---------- Recent activity ---------- */
+#view-dashboard #recentActivity .activity-row{
+  display:flex;align-items:center;gap:11px;padding:11px 2px;border-bottom:1px solid #eef2ee;
+  font-size:11.5px;color:#52655a;
+}
+#view-dashboard #recentActivity .activity-row:last-child{border-bottom:0}
+#view-dashboard #recentActivity .activity-row strong{color:#2c4033;font-weight:650}
+#view-dashboard #recentActivity .activity-row time{margin-left:auto;font-size:10px;color:#93a198;white-space:nowrap}
+#view-dashboard .activity-dot{
+  width:7px;height:7px;border-radius:50%;background:#2b9d6b;box-shadow:0 0 0 3px #eaf6ef;flex:none;
+}
+
+/* ---------- Outreach calendar (injected by memory.js) ---------- */
+#view-dashboard .outreach-calendar{
+  margin:0 0 20px;padding:24px 26px;border:1px solid #e5ebe6;border-radius:18px;background:#fff;
+  box-shadow:0 20px 44px -38px rgba(24,52,38,.4);
+}
+#view-dashboard .outreach-calendar .section-heading{margin-bottom:14px;align-items:flex-start;gap:14px}
+#view-dashboard .outreach-calendar .section-heading h3{
+  margin:0;font-family:"Manrope","Inter",sans-serif;font-size:17px;font-weight:700;
+  letter-spacing:-.35px;color:#203029;
+}
+#view-dashboard .outreach-calendar .eyebrow{
+  display:block;margin-bottom:5px;font-size:9.5px;font-weight:700;letter-spacing:1.7px;color:#7b8b81;
+}
+#view-dashboard .outreach-calendar .subtle{font-size:11px;line-height:1.6;color:#85948a}
+#view-dashboard .outreach-calendar .calendar-options select{
+  border:1px solid #dbe5dd;border-radius:8px;padding:6px 9px;background:#fbfdfb;
+  color:#4c6155;font:600 10.5px "Inter",sans-serif;cursor:pointer;
+}
+#view-dashboard .outreach-calendar .calendar-footer{font-size:10.5px;color:#85948a}
+
+/* ---------- Responsive ---------- */
+@media(max-width:1180px){
+  #view-dashboard #relationshipPipeline{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #view-dashboard .dashboard-grid{grid-template-columns:1fr}
+}
+@media(max-width:760px){
+  #view-dashboard .dash-hero{padding:22px 20px}
+  #view-dashboard .dash-hero h2{font-size:29px;letter-spacing:-1.1px}
+  #view-dashboard .fu-panel,#view-dashboard .outreach-calendar{padding:19px 18px;border-radius:15px}
+  #view-dashboard .fu-panel .section-heading{flex-wrap:wrap}
+  #view-dashboard .fu-panel .section-heading .subtle{text-align:left}
+  #view-dashboard #relationshipPipeline{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-dashboard .action-row{flex-wrap:wrap}
+  #view-dashboard .action-buttons{width:100%;justify-content:flex-end}
+  #view-dashboard .monitor-metrics{grid-template-columns:1fr 1fr}
+}

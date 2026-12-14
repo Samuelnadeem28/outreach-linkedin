@@ -700,6 +700,7 @@ def run_scrape(li_at, leads, do_notes):
 
 
 import memory
+import profiles
 
 app = Flask(__name__)
 memory.attach(app, ai_lead_notes)
@@ -707,7 +708,17 @@ memory.attach(app, ai_lead_notes)
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    accounts = profiles.overview()
+    current = next((p for p in accounts["profiles"] if p["id"] == accounts["current"]), accounts["profiles"][0])
+    return render_template(
+        "index.html",
+        profile_list=accounts["profiles"],
+        current_profile=accounts["current"],
+        current_name=current["name"],
+        current_initials=current["initials"],
+        current_color=current["color"],
+        has_profile_choice=accounts["has_choice"],
+    )
 
 
 @app.route("/scrape", methods=["POST"])
@@ -732,7 +743,7 @@ def scrape():
         return jsonify({"status": "error", "message": f"Names ({len(names)}) and URLs ({len(urls)}) count mismatch."})
     leads = list(zip(names, urls)) if names and len(names) == len(urls) else [("", u) for u in urls]
     do_notes = data.get("ai_notes", True)
-    scrape_thread = threading.Thread(target=run_scrape, args=(li_at, leads, do_notes))
+    scrape_thread = threading.Thread(target=profiles.bind(run_scrape), args=(li_at, leads, do_notes))
     scrape_thread.start()
     return jsonify({"status": "started", "total": len(leads)})
 
@@ -1738,7 +1749,7 @@ def _start_batch():
         finally:
             run_metrics.setdefault('finished_at',time.time())
 
-    automation_thread = threading.Thread(target=run_automation)
+    automation_thread = threading.Thread(target=profiles.bind(run_automation))
     automation_thread.start()
     return jsonify({"status": "started"})
 
@@ -1874,6 +1885,18 @@ def download_status():
     file_stream.seek(0)
     return send_file(file_stream, as_attachment=True, download_name="dm_status.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _profiles_busy():
+    try:
+        import live_check
+        live = bool(live_check.snapshot()["running"])
+    except Exception:
+        live = False
+    return bool((automation_thread and automation_thread.is_alive()) or (scrape_thread and scrape_thread.is_alive()) or live)
+
+
+profiles.set_busy_check(_profiles_busy)
 
 
 if __name__ == "__main__":

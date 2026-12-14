@@ -70,18 +70,25 @@
     const replyCount=queue.filter(a=>a.kind==='reply').length;
     $('attentionCount').textContent=queue.length+' actions · replies first, then due follow-ups';
     const stats=[
-      ['replied',replyCount,'Replies waiting','Read and answer personally'],
-      ['due',dueCount,'Follow-ups due','Reminders that have come due'],
-      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!liveInbound(c)).length,'Awaiting reply','You reached out; no reply yet'],
-      ['new',contacts.filter(c=>c.status==='new').length,'Not contacted','Ready for an opener'],
-      ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link','Inbox previews without a message link'],
-      [null,contacts.length,'Saved conversations','History available for outreach'],
+      ['replied',replyCount,'Replies waiting','Read and answer personally','reply','green'],
+      ['due',dueCount,'Follow-ups due','Reminders that have come due','clock','amber'],
+      ['no_reply',contacts.filter(c=>!c.preview_only&&c.status==='no_reply'&&!liveInbound(c)).length,'Awaiting reply','You reached out; no reply yet','send','blue'],
+      ['new',contacts.filter(c=>c.status==='new').length,'Not contacted','Ready for an opener','sparkles','violet'],
+      ['uncaptured',contacts.filter(c=>c.preview_only).length,'Needs a link','Previews without a message link','link','slate'],
+      [null,contacts.length,'Saved conversations','History available for outreach','users','neutral'],
     ];
-    $('memoryStats').innerHTML=stats.map(([filter,count,label,help])=>filter
-      ?`<button type="button" class="day-stat" data-stat-filter="${filter}"><span>${label}</span><strong>${count}</strong><small>${help}</small></button>`
-      :`<div class="day-stat"><span>${label}</span><strong>${count}</strong><small>${help}</small></div>`).join('');
+    const icon=name=>window.ico?window.ico(name):'';
+    const total=Math.max(1,contacts.length);
+    $('memoryStats').innerHTML=stats.map(([filter,count,label,help,iconName,tone])=>filter
+      ?`<button type="button" class="fu-kpi tone-${tone}" data-stat-filter="${filter}"><span class="fu-kpi-icon">${icon(iconName)}</span><span class="fu-kpi-copy"><strong>${count.toLocaleString()}</strong><span>${label}</span><small>${help}</small></span><span class="fu-kpi-bar"><i style="width:${Math.max(2,Math.round(count/total*100))}%"></i></span></button>`
+      :`<div class="fu-kpi tone-${tone}"><span class="fu-kpi-icon">${icon(iconName)}</span><span class="fu-kpi-copy"><strong>${count.toLocaleString()}</strong><span>${label}</span><small>${help}</small></span><span class="fu-kpi-bar"><i style="width:100%"></i></span></div>`).join('');
     $('memoryStats').querySelectorAll('[data-stat-filter]').forEach(b=>b.onclick=()=>document.dispatchEvent(new CustomEvent('workspace-filter',{detail:b.dataset.statFilter})));
-    $('relationshipPipeline').innerHTML=stages.map(s=>`<button type="button" data-stage="${esc(s)}"><span class="stage-label">${esc(s)}</span><strong>${contacts.filter(c=>current[c.url]?.stage===s).length}</strong></button>`).join('');
+    const stageCounts=stages.map(s=>contacts.filter(c=>current[c.url]?.stage===s).length);
+    const stagePeak=Math.max(1,...stageCounts);
+    $('relationshipPipeline').innerHTML=stages.map((s,i)=>{
+      const count=stageCounts[i];
+      return `<button type="button" class="pipe-stage tone-${i}" data-stage="${esc(s)}"><span class="stage-label">${esc(s)}</span><strong>${count}</strong><span class="pipe-bar"><i style="width:${count?Math.max(5,Math.round(count/stagePeak*100)):0}%"></i></span></button>`;
+    }).join('');
     $('relationshipPipeline').querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>document.dispatchEvent(new CustomEvent('workspace-stage',{detail:b.dataset.stage})));
   }
   async function review(data) {

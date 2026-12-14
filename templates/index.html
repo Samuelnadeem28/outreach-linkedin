@@ -200,15 +200,59 @@
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/console.css?v=followups-1"><link rel="stylesheet" href="/static/workflow.css?v=followups-1"><link rel="stylesheet" href="/static/followups.css?v=followups-1">
+<link rel="stylesheet" href="/static/console.css?v=profiles-1"><link rel="stylesheet" href="/static/workflow.css?v=profiles-1"><link rel="stylesheet" href="/static/followups.css?v=profiles-1"><link rel="stylesheet" href="/static/dashboard.css?v=profiles-1"><link rel="stylesheet" href="/static/profiles.css?v=profiles-1">
 </head>
-<body>
+<body data-account="{{ current_profile }}" data-account-name="{{ current_name }}">
+{% if not has_profile_choice %}
+<div class="profile-gate" id="profileGate" role="dialog" aria-modal="true" aria-labelledby="pgTitle">
+  <div class="pg-panel">
+    <div class="pg-head">
+      <span class="pg-mark"><span class="pg-dot"></span><span data-ico="linkedin"></span></span>
+      <div><span class="eyebrow">NEW WORKSPACE</span><h2 id="pgTitle">Who's working today?</h2><p>Choose the LinkedIn account for this browser. Leads, messages and extension pairing stay separate.</p></div>
+    </div>
+    <div class="pg-grid">
+      {% for p in profile_list %}
+      <button type="button" class="pg-card" data-pick="{{ p.id }}" style="--accent:{{ p.color }};--i:{{ loop.index0 }}">
+        <span class="pg-glow"></span>
+        <span class="pg-avatar">{{ p.initials }}</span>
+        <span class="pg-name">{{ p.name }}</span>
+        <span class="pg-role">{{ p.role }}</span>
+        <span class="pg-stats"><span><b>{{ p.contacts }}</b> conversations</span><span><b>{{ p.due }}</b> due</span></span>
+        <span class="pg-go">Enter workspace <span data-ico="arrowRight"></span></span>
+      </button>
+      {% endfor %}
+    </div>
+    <div class="pg-foot"><span>Each account keeps its own workspace. Archived data stays in the recycle bin.</span><button type="button" class="pg-bin" id="gateArchives"><span data-ico="trash"></span> Archived data</button></div>
+  </div>
+</div>
+{% endif %}
 <form id="dmForm">
 <div class="app">
   <aside class="side">
     <div class="brand" id="brand">
       <span class="mk"><span class="dot"></span><span data-ico="linkedin"></span></span>
       <div><h1>Outreach</h1><small>Workspace</small></div>
+    </div>
+    <div class="account">
+      <button type="button" class="account-switch" id="accountSwitch" aria-haspopup="true" aria-expanded="false" aria-controls="accountMenu" style="--accent:{{ current_color }}">
+        <span class="acct-avatar">{{ current_initials }}</span>
+        <span class="acct-copy"><small>Signed in as</small><strong>{{ current_name }}</strong></span>
+        <span class="acct-caret" data-ico="chevron"></span>
+      </button>
+      <div class="account-menu" id="accountMenu" hidden>
+        <div class="acct-menu-head"><strong>Switch account</strong><small>Separate leads, messages and pairing</small></div>
+        {% for p in profile_list %}
+        <button type="button" class="acct-item{{ ' on' if p.id == current_profile }}" data-pick="{{ p.id }}" style="--accent:{{ p.color }}">
+          <span class="acct-avatar sm">{{ p.initials }}</span>
+          <span class="acct-item-copy"><strong>{{ p.name }}</strong><small>{{ p.contacts }} conversation{{ '' if p.contacts == 1 else 's' }} · {{ p.due }} due</small></span>
+          <span class="acct-check" data-ico="check"></span>
+        </button>
+        {% endfor %}
+        <button type="button" class="acct-item acct-bin" id="openArchives">
+          <span class="acct-bin-icon" data-ico="trash"></span>
+          <span class="acct-item-copy"><strong>Archived data</strong><small>Recycle bin · restore a workspace</small></span>
+        </button>
+      </div>
     </div>
     <nav class="nav">
       <button type="button" class="nav-item on" data-view="setup" data-title="Outreach"><span data-ico="key"></span> Outreach</button>
@@ -374,10 +418,32 @@
       <div id="scrapeSheet" style="display:none;"></div>
     </section>
     <section class="view workspace-view" id="view-dashboard">
-      <div class="workspace-heading"><div><span class="eyebrow">TODAY</span><h2>Who needs me today?</h2><p id="todaySummary">Your conversations and next actions.</p></div><button type="button" class="sk-button primary" id="dashboardFollowups">Open follow-ups</button></div>
-      <p id="dashboardNotice" class="feedback" role="status" hidden></p><div class="metric-grid" id="memoryStats"><p class="subtle">Loading saved relationships…</p></div><section class="pipeline-section"><div class="section-heading"><h3>Relationships</h3><span class="subtle">History fills the first stages · set later stages in Follow-ups</span></div><div id="relationshipPipeline"></div></section>
-      <div class="dashboard-grid"><article class="card"><div class="section-heading"><h3>Your attention list</h3><span class="subtle" id="attentionCount">Replies and reminders</span></div><div id="nextActions"><p class="quiet-empty">Loading replies and reminders…</p></div></article><article class="card"><div class="section-heading"><h3>Extension connection</h3><span class="status-pill" id="monitorBadge">Waiting</span></div><p id="monitorState"></p><details><summary>Connection details</summary><div id="monitorMetrics" class="monitor-metrics"></div></details><p class="hint" id="monitorHelp"></p><div class="detail-actions"><button type="button" id="scanFromApp" class="sk-button">Check visible previews</button><button type="button" id="pauseFromApp" class="sk-button">Pause</button></div><details><summary>Scan activity</summary><div id="scanEvents"></div></details><details><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details></article></div>
-      <article class="card"><div class="section-heading"><h3>Recent activity</h3><button type="button" class="sk-button" id="refreshMemory">Refresh</button></div><div id="recentActivity"></div></article>
+      <header class="fu-hero dash-hero">
+        <div class="fu-hero-copy"><span class="eyebrow">TODAY</span><div class="fu-title-row"><h2>Who needs me today?</h2><span class="fu-live"><i></i> Live</span></div><p id="todaySummary">Your conversations and next actions.</p></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" id="dashboardScan"><span data-ico="inbox"></span> Check previews</button><button type="button" class="sk-button primary" id="dashboardFollowups"><span data-ico="message"></span> Open follow-ups</button></div>
+      </header>
+      <p id="dashboardNotice" class="feedback" role="status" hidden></p>
+      <div class="fu-kpis dash-kpis" id="memoryStats"><p class="subtle">Loading saved relationships…</p></div>
+      <section class="pipeline-section fu-panel">
+        <div class="section-heading"><div><span class="eyebrow">RELATIONSHIPS</span><h3>Where your conversations stand</h3></div><span class="subtle">History fills the first stages · set later stages in Follow-ups</span></div>
+        <div id="relationshipPipeline"></div>
+      </section>
+      <div class="dashboard-grid">
+        <article class="card fu-panel">
+          <div class="section-heading"><div><span class="eyebrow">FOCUS</span><h3>Your attention list</h3></div><span class="subtle" id="attentionCount">Replies and reminders</span></div>
+          <div id="nextActions"><p class="quiet-empty">Loading replies and reminders…</p></div>
+        </article>
+        <article class="card fu-panel">
+          <div class="section-heading"><div><span class="eyebrow">SIDEKICK</span><h3>Extension connection</h3></div><span class="status-pill" id="monitorBadge">Waiting</span></div>
+          <p id="monitorState" class="fu-connection-state"></p>
+          <details class="fu-details"><summary>Connection details</summary><div id="monitorMetrics" class="monitor-metrics"></div></details>
+          <p class="hint" id="monitorHelp"></p>
+          <div class="detail-actions"><button type="button" id="scanFromApp" class="sk-button">Check visible previews</button><button type="button" id="pauseFromApp" class="sk-button">Pause</button></div>
+          <details class="fu-details"><summary>Scan activity</summary><div id="scanEvents"></div></details>
+          <details class="fu-details"><summary>Connect extension</summary><p>Copy this token into Sidekick in Chrome for this account.</p><button type="button" id="pairMemory" class="sk-button">Show pairing token</button><output id="pairToken"></output></details>
+        </article>
+      </div>
+      <article class="card fu-panel"><div class="section-heading"><div><span class="eyebrow">ACTIVITY</span><h3>Recent activity</h3></div><button type="button" class="sk-button" id="refreshMemory">Refresh</button></div><div id="recentActivity"></div></article>
     </section>
     <section class="view workspace-view" id="view-followups">
       <header class="fu-hero">
@@ -494,15 +560,22 @@
   function collect(root){const g=[];root.querySelectorAll('.slot').forEach(s=>{const a=[];s.querySelectorAll('.msg-input').forEach(i=>{if(i.value.trim())a.push(i.value);});if(a.length)g.push(a);});return g;}
 
   /* ===== persistence ===== */
+  // Messages, settings and scraper results belong to one LinkedIn account only.
+  const PROFILE=document.body.dataset.account||'default';
+  const store={
+    get(name){try{return localStorage.getItem(name+':'+PROFILE);}catch(e){return null;}},
+    set(name,value){try{localStorage.setItem(name+':'+PROFILE,value);}catch(e){}},
+    remove(name){try{localStorage.removeItem(name+':'+PROFILE);}catch(e){}}
+  };
   const FIELDS=['li_at','names','urls','prev_openers','prev_followups','min_wait','max_wait','pre_send_wait','seq_gap_min','seq_gap_max','daily_cap','active_start','active_end','scrape_names','scrape_urls'];
   const TOGS=['fast_live_check','sequence_mode','ai_check','random_mouse','scroll_feed','visit_sections','session_refresh','scrape_ai'];
   let saveT;
   function saveState(){const s={};FIELDS.forEach(id=>s[id]=$(id).value);TOGS.forEach(id=>s[id]=$(id).checked);
     s.openers=collect($('openerSlots'));s.followups=collect($('followupSlots'));
-    try{localStorage.setItem('outreach_state',JSON.stringify(s));}catch(e){}
+    store.set('outreach_state',JSON.stringify(s));
     const t=$('savedTag');t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),1200);}
   function scheduleSave(){clearTimeout(saveT);saveT=setTimeout(saveState,450);}
-  function loadState(){let s;try{s=JSON.parse(localStorage.getItem('outreach_state'));}catch(e){}if(!s)return;
+  function loadState(){let s;try{s=JSON.parse(store.get('outreach_state'));}catch(e){}if(!s)return;
     FIELDS.forEach(id=>{if(s[id]!=null)$(id).value=s[id];});TOGS.forEach(id=>{if(s[id]!=null)$(id).checked=s[id];});
     if(s.openers&&s.openers.length)rebuildSlots($('openerSlots'),s.openers);
     if(s.followups&&s.followups.length)rebuildSlots($('followupSlots'),s.followups);}
@@ -510,7 +583,7 @@
   document.addEventListener('input',e=>{if(e.target.classList.contains('msg-input'))counts();scheduleSave();});
   document.addEventListener('change',scheduleSave);
   $('clearBtn').onclick=()=>{if(!confirm('Clear all saved data (messages, follow-ups, settings, cookie)?'))return;
-    localStorage.removeItem('outreach_state');FIELDS.forEach(id=>$(id).value=$(id).defaultValue||'');
+    store.remove('outreach_state');FIELDS.forEach(id=>$(id).value=$(id).defaultValue||'');
     defaultSlots($('openerSlots'),3);defaultSlots($('followupSlots'),2);wireAdd();refreshSeq();};
 
   document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));$('panel-'+b.dataset.tab).classList.add('on');});
@@ -601,7 +674,7 @@
 
   /* ===== Scraper ===== */
   let scrapePoll=null,scrapeBaseline={};
-  function loadBaseline(){try{scrapeBaseline=JSON.parse(localStorage.getItem('scrape_baseline'))||{};}catch(e){scrapeBaseline={};}}
+  function loadBaseline(){try{scrapeBaseline=JSON.parse(store.get('scrape_baseline'))||{};}catch(e){scrapeBaseline={};}}
   loadBaseline();
   const skey=r=>r.url||r.name;
   let scrapeCurrent=[];
@@ -672,7 +745,7 @@
         <div class="sc-thread" id="thread-${idx}">${msgs||'<div class="empty">No messages.</div>'}</div></div>`;}).join('');
     box.querySelectorAll('.sc-toggle').forEach(b=>b.onclick=()=>{$('thread-'+b.dataset.i).classList.toggle('open');b.classList.toggle('open');});}
   function finalizeScrape(results){const base={};results.forEach(r=>{base[skey(r)]={count:r.count,at:r.scraped_at};});
-    try{localStorage.setItem('scrape_latest',JSON.stringify({at:new Date().toISOString(),results}));localStorage.setItem('scrape_baseline',JSON.stringify(base));}catch(e){}}
+    store.set('scrape_latest',JSON.stringify({at:new Date().toISOString(),results}));store.set('scrape_baseline',JSON.stringify(base));}
   async function pollScrape(){let d;try{d=await(await fetch('/scrape_results')).json();}catch(e){return;}
     const st=d.status||{},res=d.results||[];$('navScrape').textContent=res.length;
     $('scrapeProg').textContent=st.running?`Scraping ${st.done}/${st.total}...`:(res.length?`Done · ${res.length} scraped`:'');
@@ -688,10 +761,10 @@
     if(scrapePoll)clearInterval(scrapePoll);scrapePoll=setInterval(pollScrape,2500);pollScrape();};
   $('scrapeStopBtn').onclick=async()=>{await fetch('/scrape_stop',{method:'POST'});};
   $('scrapeCopy').onclick=()=>{$('scrape_names').value=$('names').value;$('scrape_urls').value=$('urls').value;scheduleSave();};
-  $('scrapeExport').onclick=()=>{let l;try{l=JSON.parse(localStorage.getItem('scrape_latest'));}catch(e){}
+  $('scrapeExport').onclick=()=>{let l;try{l=JSON.parse(store.get('scrape_latest'));}catch(e){}
     if(!l||!l.results){alert('Nothing scraped yet.');return;}const blob=new Blob([JSON.stringify(l.results,null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='scrape_'+new Date().toISOString().slice(0,10)+'.json';a.click();};
-  (function(){let l;try{l=JSON.parse(localStorage.getItem('scrape_latest'));}catch(e){}
+  (function(){let l;try{l=JSON.parse(store.get('scrape_latest'));}catch(e){}
     if(l&&l.results){renderScrape(l.results);$('navScrape').textContent=l.results.length;}else renderScrape([]);})();
 
   let batchSubmitting=false;
@@ -724,7 +797,7 @@
   };
 
 </script>
-<script src="/static/live-check.js"></script><script src="/static/workflow.js?v=followups-1"></script><script src="/static/memory.js?v=followups-1"></script>
+<script src="/static/live-check.js"></script><script src="/static/profiles.js?v=profiles-1"></script><script src="/static/workflow.js?v=profiles-1"></script><script src="/static/memory.js?v=profiles-1"></script>
 <script>document.querySelectorAll('[data-go-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector('[data-view="'+button.dataset.goView+'"]').click()));</script>
 </body>
 </html>
