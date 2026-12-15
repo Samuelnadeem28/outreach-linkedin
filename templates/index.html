@@ -200,7 +200,7 @@
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/console.css?v=workspace-2"><link rel="stylesheet" href="/static/workflow.css?v=workspace-2"><link rel="stylesheet" href="/static/followups.css?v=workspace-2"><link rel="stylesheet" href="/static/dashboard.css?v=workspace-2"><link rel="stylesheet" href="/static/messages.css?v=workspace-2"><link rel="stylesheet" href="/static/run-activity.css?v=workspace-2"><link rel="stylesheet" href="/static/profiles.css?v=workspace-2">
+<link rel="stylesheet" href="/static/console.css?v=workspace-3"><link rel="stylesheet" href="/static/workflow.css?v=workspace-3"><link rel="stylesheet" href="/static/followups.css?v=workspace-3"><link rel="stylesheet" href="/static/dashboard.css?v=workspace-3"><link rel="stylesheet" href="/static/messages.css?v=workspace-3"><link rel="stylesheet" href="/static/outreach.css?v=workspace-3"><link rel="stylesheet" href="/static/run-activity.css?v=workspace-3"><link rel="stylesheet" href="/static/profiles.css?v=workspace-3">
 </head>
 <body data-account="{{ current_profile }}" data-account-name="{{ current_name }}">
 {% if not has_profile_choice %}
@@ -284,19 +284,61 @@
       <button type="button" id="activityToggle" class="sk-button" aria-expanded="false" aria-controls="runActivity">Run activity</button><div class="date"><div style="text-align:center;"><div class="d" id="dnum">–</div><div class="m" id="dmon">Today</div></div></div>
     </div>
 
-    <section class="view on" id="view-setup"><div class="flow-heading"><div><span class="eyebrow">PREPARE OUTREACH / 01</span><h2>Choose your people</h2><p>Start with a focused list of recipients.</p></div><button type="button" class="sk-button" data-go-view="messages">Next: write messages →</button></div>
-      <div class="card">
-        <div class="card-h"><span class="ic" data-ico="key"></span><div><h3>Who would you like to reach?</h3><p>Add your recipients, then prepare the messages you want to send.</p></div></div>
-        <details class="session-settings"><summary>LinkedIn session <span>Connection settings</span></summary>        <label class="lbl" for="li_at">li_at Session Cookie</label>
-        <input class="inp" id="li_at" type="password" autocomplete="off" required placeholder="Paste your li_at cookie value" style="margin-bottom:16px;">
-</details>
-        <div class="row2">
-          <div><label class="lbl" for="names">Names <span class="hint">(one per line)</span></label>
-            <textarea class="inp" id="names" rows="8" required placeholder="John Smith&#10;Jane Doe"></textarea></div>
-          <div><label class="lbl" for="urls">Compose URLs <span class="hint">(one per line)</span></label>
-            <textarea class="inp" id="urls" rows="8" required placeholder="https://www.linkedin.com/messaging/compose/?..."></textarea></div>
+    <section class="view on" id="view-setup">
+      <header class="fu-hero out-hero">
+        <div class="fu-hero-copy">
+          <span class="eyebrow">PREPARE OUTREACH / 01</span>
+          <div class="fu-title-row"><h2>Choose your people</h2><span class="fu-live"><i></i> Draft only</span></div>
+          <p>Start with a focused list of recipients. Add names and compose links, then prepare the messages you want to send.</p>
         </div>
-        <p class="hint" style="margin:10px 0 0;">Each name pairs with the link on the same line. Keep the two lists in the same order.</p><div class="live-list-action"><button type="button" class="sk-button" id="checkOutreachList">Check all recipients on LinkedIn</button><span>Reads the full list · sends nothing · may mark conversations read</span></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button primary" data-go-view="messages">Next: write messages →</button></div>
+      </header>
+      <div class="out-layout">
+        <article class="fu-panel out-panel">
+          <div class="section-heading out-panel-heading">
+            <div class="out-heading-copy">
+              <span class="eyebrow">RECIPIENTS</span>
+              <h3>Who would you like to reach?</h3>
+              <p>Add your recipients, then prepare the messages you want to send.</p>
+            </div>
+            <span class="out-safe"><span data-ico="users"></span> Names + links</span>
+          </div>
+          <details class="session-settings out-session">
+            <summary>LinkedIn session <span>Connection settings</span></summary>
+            <label class="lbl" for="li_at">li_at Session Cookie</label>
+            <input class="inp" id="li_at" type="password" autocomplete="off" required placeholder="Paste your li_at cookie value" style="margin-bottom:16px;">
+          </details>
+          <div class="row2 out-fields">
+            <div><label class="lbl" for="names">Names <span class="hint">(one per line)</span></label>
+              <textarea class="inp" id="names" rows="8" required placeholder="John Smith&#10;Jane Doe"></textarea></div>
+            <div><label class="lbl" for="urls">Compose URLs <span class="hint">(one per line)</span></label>
+              <textarea class="inp" id="urls" rows="8" required placeholder="https://www.linkedin.com/messaging/compose/?..."></textarea></div>
+          </div>
+          <p class="hint out-align-hint">Each name pairs with the link on the same line. Keep the two lists in the same order.</p>
+          <div class="out-check">
+            <div class="live-list-action">
+              <button type="button" class="sk-button" id="checkOutreachList"><span data-ico="radar"></span> Check all recipients on LinkedIn</button>
+              <span class="out-check-note">Reads the full list · sends nothing · may mark conversations read</span>
+            </div>
+          </div>
+        </article>
+        <aside class="out-rail">
+          <article class="fu-panel out-guide">
+            <div class="section-heading"><div><span class="eyebrow">HOW IT WORKS</span><h3>Three quick steps</h3></div></div>
+            <div class="out-rule tone-green"><span class="out-rule-mark">1</span><div><b>Add names and links</b><p>One recipient per line, paired with their compose link on the same row.</p></div></div>
+            <div class="out-rule tone-blue"><span class="out-rule-mark">2</span><div><b>Check the list</b><p>Optional live check opens each conversation and may mark it read. Sends nothing.</p></div></div>
+            <div class="out-rule tone-amber"><span class="out-rule-mark">3</span><div><b>Write your messages</b><p>Next, shape the opener and follow-up. Recorded replies still block every send.</p></div></div>
+            <p class="out-guide-foot">Nothing is sent from this screen. Lists and settings stay with this account.</p>
+          </article>
+          <article class="fu-panel out-guide">
+            <div class="section-heading"><div><span class="eyebrow">AT A GLANCE</span><h3>Before you start</h3></div></div>
+            <dl class="out-facts">
+              <div><dt>Pairs</dt><dd>One name per compose link</dd></div>
+              <div><dt>Session</dt><dd>li_at cookie</dd></div>
+              <div><dt>Protection</dt><dd>Replies and opt-outs block sends</dd></div>
+            </dl>
+          </article>
+        </aside>
       </div>
     </section>
 
@@ -391,26 +433,63 @@
       </div>
     </section>
 
-    <section class="view" id="view-controls"><div class="flow-heading"><div><span class="eyebrow">PREPARE OUTREACH / 03</span><h2>Set your pace</h2><p>Review your settings before starting outreach.</p></div><button type="button" class="sk-button" data-go-view="setup">Back to recipients →</button></div>
-      <div class="card focused-pace"><div><h3>Focused mode</h3><p>Live recipient and reply checks, no AI routing or feed detours, and no added pauses. Each send waits for the editor and confirms delivery.</p><small id="paceSummary">Your saved timing remains in effect until you choose a mode.</small></div><button type="button" class="sk-button primary" id="focusedPace">Use focused mode</button></div>
-      <div class="card"><div class="card-h"><div><h3>Fast check before sending</h3><p>Reads the open conversation without an AI call. New contacts get openers; previously contacted leads get follow-ups. Replies, opt-outs and uncertain history are held.</p></div><label class="switch" style="margin-left:auto"><input type="checkbox" id="fast_live_check" aria-label="Fast check before sending" checked><span class="sl"></span></label></div><p class="subtle">When off, saved protections and the final reply check still apply. Nurture leads stay out of generic batches.</p></div>
-      <div class="card">
-        <div class="card-h"><span class="ic" data-ico="sparkles"></span><div><h3>AI Router</h3><p>Checks conversation history to help choose an opener or follow-up.</p></div>
-          <label class="switch" style="margin-left:auto;"><input type="checkbox" id="ai_check" checked><span class="sl"></span></label></div>
-        <div class="states">
+    <section class="view" id="view-controls">
+      <header class="fu-hero out-hero">
+        <div class="fu-hero-copy">
+          <span class="eyebrow">PREPARE OUTREACH / 03</span>
+          <div class="fu-title-row"><h2>Set your pace</h2><span class="fu-live"><i></i> Safe defaults</span></div>
+          <p>Review your settings before starting outreach. Reply and opt-out protections stay in place whichever mode you choose.</p>
+        </div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients →</button></div>
+      </header>
+      <article class="fu-panel out-pace focused-pace">
+        <div>
+          <h3>Focused mode</h3>
+          <p>Live recipient and reply checks, no AI routing or feed detours, and no added pauses. Each send waits for the editor and confirms delivery.</p>
+          <small id="paceSummary">Your saved timing remains in effect until you choose a mode.</small>
+        </div>
+        <button type="button" class="sk-button primary" id="focusedPace">Use focused mode</button>
+      </article>
+      <article class="fu-panel out-panel">
+        <div class="section-heading out-panel-heading">
+          <div class="out-heading-copy">
+            <span class="eyebrow">SAFETY</span>
+            <h3>Fast check before sending</h3>
+            <p>Reads the open conversation without an AI call. New contacts get openers; previously contacted leads get follow-ups. Replies, opt-outs and uncertain history are held.</p>
+          </div>
+          <label class="switch out-switch"><input type="checkbox" id="fast_live_check" aria-label="Fast check before sending" checked><span class="sl"></span></label>
+        </div>
+        <p class="out-note">When off, saved protections and the final reply check still apply. Nurture leads stay out of generic batches.</p>
+      </article>
+      <article class="fu-panel out-panel">
+        <div class="section-heading out-panel-heading">
+          <div class="out-heading-copy">
+            <span class="eyebrow">ROUTING</span>
+            <h3>AI Router</h3>
+            <p>Checks conversation history to help choose an opener or follow-up.</p>
+          </div>
+          <label class="switch out-switch"><input type="checkbox" id="ai_check" checked><span class="sl"></span></label>
+        </div>
+        <div class="states out-states">
           <div class="st-card st-new"><span class="si" data-ico="seedling"></span><div><b>New — no prior contact</b><p>Sends your Opener.</p></div></div>
           <div class="st-card st-follow"><span class="si" data-ico="send"></span><div><b>No reply — you pitched, silence</b><p>Sends your Follow-up.</p></div></div>
           <div class="st-card st-reply"><span class="si" data-ico="reply"></span><div><b>Replied — they responded</b><p>Left alone &amp; flagged, never re-pitched.</p></div></div>
         </div>
-      </div>
-      <div class="card">
-        <div class="card-h"><span class="ic" data-ico="sliders"></span><div><h3>Timing &amp; limits</h3><p>Choose the pace, daily limit, and hours for your outreach.</p></div></div>
+      </article>
+      <article class="fu-panel out-panel">
+        <div class="section-heading out-panel-heading">
+          <div class="out-heading-copy">
+            <span class="eyebrow">TIMING &amp; LIMITS</span>
+            <h3>Choose your pace</h3>
+            <p>Set the pace, daily limit, and active hours for your outreach.</p>
+          </div>
+        </div>
         <div class="row3">
           <div><label class="lbl" for="min_wait">Min wait (s)</label><input class="inp" type="number" id="min_wait" value="60" min="0"></div>
           <div><label class="lbl" for="max_wait">Max wait (s)</label><input class="inp" type="number" id="max_wait" value="180" min="0"></div>
           <div><label class="lbl" for="pre_send_wait">Review (s)</label><input class="inp" type="number" id="pre_send_wait" value="10" min="0"></div>
         </div>
-        <div class="banner"><span data-ico="shield"></span> <b>Sending limits</b> — set a daily cap and active hours before starting a run.</div>
+        <div class="banner"><span data-ico="shield"></span><div><b>Sending limits</b> — set a daily cap and active hours before starting a run.</div></div>
         <div class="row3">
           <div><label class="lbl" for="daily_cap">Daily cap</label><input class="inp" type="number" id="daily_cap" value="0" min="0" placeholder="0 = off"></div>
           <div><label class="lbl" for="active_start">Active from (h)</label><input class="inp" type="number" id="active_start" min="0" max="23" placeholder="9"></div>
@@ -421,13 +500,27 @@
         <div class="tgl-row"><div class="t">Scroll feed <small>every 5 leads</small></div><label class="switch"><input type="checkbox" id="scroll_feed" checked><span class="sl"></span></label></div>
         <div class="tgl-row"><div class="t">Visit sections <small>every 8 leads</small></div><label class="switch"><input type="checkbox" id="visit_sections" checked><span class="sl"></span></label></div>
         <div class="tgl-row"><div class="t">Session refresh <small>every 15 leads</small></div><label class="switch"><input type="checkbox" id="session_refresh" checked><span class="sl"></span></label></div>
-      </div>
+      </article>
     </section>
 
-    <section class="view" id="view-leads"><button type="button" id="retryFailed" class="sk-button" style="margin-bottom:16px">Prepare failed rows for retry</button>
-      <div class="card">
-        <div class="card-h"><span class="ic" data-ico="users"></span><div><h3>Leads · Detailed Status</h3><p>Every lead, its state, attempts, and the AI's reasoning.</p></div></div>
-        <div class="filters" id="leadFilters">
+    <section class="view" id="view-leads">
+      <header class="fu-hero out-hero">
+        <div class="fu-hero-copy">
+          <span class="eyebrow">OUTREACH / RESULTS</span>
+          <div class="fu-title-row"><h2>Leads</h2><span class="fu-live"><i></i> Detailed status</span></div>
+          <p>Every lead, its state, attempts, and the AI's reasoning.</p>
+        </div>
+        <div class="fu-hero-actions"><button type="button" id="retryFailed" class="sk-button">Prepare failed rows for retry</button></div>
+      </header>
+      <article class="fu-panel out-panel">
+        <div class="section-heading out-panel-heading">
+          <div class="out-heading-copy">
+            <span class="eyebrow">LEADS · DETAILED STATUS</span>
+            <h3>Run results</h3>
+            <p>Every recipient, with their recorded outcome.</p>
+          </div>
+        </div>
+        <div class="filters out-filters" id="leadFilters">
           <button type="button" class="fchip on" data-f="all">All <span class="c" id="fAll">0</span></button>
           <button type="button" class="fchip" data-f="pass">Sent <span class="c" id="fPass">0</span></button>
           <button type="button" class="fchip" data-f="reply">Replied <span class="c" id="fReply">0</span></button>
@@ -435,42 +528,56 @@
           <button type="button" class="fchip" data-f="fail">Failed <span class="c" id="fFail">0</span></button>
           <button type="button" class="fchip" data-f="pending">Pending <span class="c" id="fPend">0</span></button>
         </div>
-        <div style="overflow-x:auto;"><table class="ltable">
+        <div class="out-table-wrap" style="overflow-x:auto;"><table class="ltable">
           <thead><tr><th>#</th><th>Name</th><th>Status</th><th>Try</th><th>Detail</th><th>Chat</th></tr></thead>
           <tbody id="leadsBody"><tr><td colspan="6"><div class="empty">Your run results will appear here. Prepare recipients in Outreach to get started.</div></td></tr></tbody>
         </table></div>
-      </div>
+      </article>
     </section>
 
     <section class="view" id="view-scraper">
-      <div class="card">
-        <div class="card-h"><span class="ic" data-ico="radar"></span><div><h3>Review conversation history</h3><p>Open selected conversations to capture their history and prepare notes.</p></div></div>
-        <p class="hint" style="margin:-6px 0 16px;">Uses the <b>li_at cookie from Setup</b>. Paste the conversation URLs (and optional names). This opens conversations and may mark them as read. Use Sidekick preview checks to keep unread conversations unopened.</p>
+      <header class="fu-hero out-hero">
+        <div class="fu-hero-copy">
+          <span class="eyebrow">OUTREACH / HISTORY</span>
+          <div class="fu-title-row"><h2>Conversation scraper</h2><span class="fu-live"><i></i> Manual capture</span></div>
+          <p>Open selected conversations to capture their history and prepare notes.</p>
+        </div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients →</button></div>
+      </header>
+      <article class="fu-panel out-panel">
+        <div class="section-heading out-panel-heading">
+          <div class="out-heading-copy">
+            <span class="eyebrow">HISTORY CAPTURE</span>
+            <h3>Review conversation history</h3>
+            <p>Open selected conversations to capture their history and prepare notes.</p>
+          </div>
+          <span class="out-safe"><span data-ico="radar"></span> Manual capture</span>
+        </div>
+        <p class="hint out-note">Uses the <b>li_at cookie from Setup</b>. Paste the conversation URLs (and optional names). This opens conversations and may mark them as read. Use Sidekick preview checks to keep unread conversations unopened.</p>
         <div class="row2">
           <div><label class="lbl" for="scrape_names">Names <span class="hint">(optional, one per line)</span></label>
             <textarea class="inp" id="scrape_names" rows="6" placeholder="Auto-detected from the chat if left blank"></textarea></div>
           <div><label class="lbl" for="scrape_urls">Conversation URLs <span class="hint">(one per line)</span></label>
             <textarea class="inp" id="scrape_urls" rows="6" placeholder="https://www.linkedin.com/messaging/compose/?..."></textarea></div>
         </div>
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;">
-          <button type="button" class="go" id="scrapeBtn" style="width:auto;padding:12px 22px;"><span data-ico="radar"></span> Scrape now</button>
-          <button type="button" class="cbtn stop" id="scrapeStopBtn" style="width:46px;height:46px;" title="Stop scrape"><span data-ico="stop"></span></button>
-          <button type="button" class="dl" id="scrapeCopy" style="flex:none;"><span data-ico="download"></span> Copy leads from Setup</button>
-          <button type="button" class="dl" id="scrapeExport" style="flex:none;"><span data-ico="download"></span> Export JSON</button>
-          <label class="switch" style="margin-left:4px;"><input type="checkbox" id="scrape_ai" checked><span class="sl"></span></label>
-          <span class="hint">AI notes</span>
-          <span class="hint" id="scrapeProg" style="margin-left:auto;font-weight:600;"></span>
+        <div class="out-actions">
+          <button type="button" class="sk-button primary" id="scrapeBtn"><span data-ico="radar"></span> Scrape now</button>
+          <button type="button" class="sk-button out-stop" id="scrapeStopBtn" title="Stop scrape"><span data-ico="stop"></span> Stop</button>
+          <button type="button" class="sk-button" id="scrapeCopy"><span data-ico="download"></span> Copy leads from Setup</button>
+          <button type="button" class="sk-button" id="scrapeExport"><span data-ico="download"></span> Export JSON</button>
+          <label class="out-inline-switch"><span class="switch"><input type="checkbox" id="scrape_ai" checked><span class="sl"></span></span> AI notes</label>
+          <span class="hint" id="scrapeProg"></span>
         </div>
-      </div>
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+      </article>
+      <div class="out-toolbar">
         <div class="seg" id="scrapeView">
           <button type="button" class="on" data-sv="cards">Cards</button>
           <button type="button" data-sv="sheet">Sheet</button>
         </div>
-        <button type="button" class="dl" id="scrapeCopyTable" style="flex:none;"><span data-ico="download"></span> Copy for Sheets</button>
-        <button type="button" class="dl" id="scrapeCopyText" style="flex:none;"><span data-ico="book"></span> Copy full text</button>
-        <button type="button" class="dl" id="scrapeCopyJson" style="flex:none;"><span data-ico="terminal"></span> Copy JSON</button>
-        <span class="hint" id="copyMsg" style="color:var(--green);"></span>
+        <button type="button" class="dl" id="scrapeCopyTable"><span data-ico="download"></span> Copy for Sheets</button>
+        <button type="button" class="dl" id="scrapeCopyText"><span data-ico="book"></span> Copy full text</button>
+        <button type="button" class="dl" id="scrapeCopyJson"><span data-ico="terminal"></span> Copy JSON</button>
+        <span class="hint" id="copyMsg"></span>
       </div>
       <div id="scrapeResults"></div>
       <div id="scrapeSheet" style="display:none;"></div>
@@ -865,7 +972,7 @@
   };
 
 </script>
-<script src="/static/live-check.js?v=workspace-2"></script><script src="/static/profiles.js?v=workspace-2"></script><script src="/static/workflow.js?v=workspace-2"></script><script src="/static/memory.js?v=workspace-2"></script>
+<script src="/static/live-check.js?v=workspace-3"></script><script src="/static/profiles.js?v=workspace-3"></script><script src="/static/workflow.js?v=workspace-3"></script><script src="/static/memory.js?v=workspace-3"></script>
 <script>document.querySelectorAll('[data-go-view]').forEach(button=>button.addEventListener('click',()=>document.querySelector('[data-view="'+button.dataset.goView+'"]').click()));</script>
 </body>
 </html>
