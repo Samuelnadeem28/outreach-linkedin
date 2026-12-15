@@ -1,10 +1,19 @@
 /* Preview reader: no conversation clicks, scrolling, or navigation. */
 (() => {
-  const VERSION='2.10.0';
+  const VERSION='2.11.0';
   if(window.__sidekickPreview?.version===VERSION)return;
   if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();
   const normalize=value=>clean(value).normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  function namesMatch(a,b){
+    const x=normalize(a),y=normalize(b);
+    if(!x||!y)return false;
+    if(x===y)return true;
+    const xs=x.split(' '),ys=y.split(' ');
+    // A first name can safely identify a saved full name, but two different
+    // full names never collapse into each other.
+    return xs.length===1?ys.includes(x):ys.length===1?xs.includes(y):false;
+  }
   const shown=el=>!!el?.getClientRects().length;
   const key=url=>{if(!url?.trim())return '';try{const u=new URL(url,location.origin);return u.origin==='https://www.linkedin.com'?u.pathname.match(/^\/messaging\/thread\/([^/]+)/)?.[1]||'':'';}catch{return '';}};
   const generic=text=>!text||/messaging overlay|press enter|list of conversations|^messaging$|^new message$/i.test(text);
@@ -44,9 +53,41 @@
     const offset=-day.getTimezoneOffset(),sign=offset>=0?'+':'-';
     return {date:`${dayText}T${pad(hour)}:${pad(minute)}:00${sign}${pad(Math.floor(Math.abs(offset)/60))}:${pad(Math.abs(offset)%60)}`,date_source:source};
   }
-  const snippetSelector='.msg-conversation-card__message-snippet,.msg-conversation-listitem__message-snippet,[data-test-message-snippet],[data-test-conversation-snippet]';
-  const titleSelector='.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,[data-test-conversation-participant-name],h3';
-  const rowSelector='.msg-conversation-listitem,.msg-conversation-card,[data-test-conversation-list-item],[role="listitem"],li';
+  const snippetSelector='.msg-overlay-list-bubble__message-snippet--v2,.msg-conversation-card__message-snippet,.msg-conversation-listitem__message-snippet,[class*="message-snippet"],[data-test-message-snippet],[data-test-conversation-snippet]';
+  const titleSelector='.msg-overlay-list-bubble__convo-card-container--v2 h3 .truncate,.msg-overlay-list-bubble__convo-card h3 .truncate,.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,[data-test-conversation-participant-name],h3 .truncate,h3';
+  const rowSelector='.msg-overlay-list-bubble__convo-item--v2,[id^="overlay-conversation-card-"],.msg-overlay-list-bubble__convo-card-container--v2,.msg-conversation-listitem,.msg-conversation-card,[data-test-conversation-list-item],[role="listitem"],li';
+  function rowTitle(row){
+    const preferred=row.querySelector('.msg-overlay-list-bubble__convo-card-container--v2 h3 .truncate,.msg-overlay-list-bubble__convo-card h3 .truncate,.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,[data-test-conversation-participant-name],h3 .truncate');
+    const title=preferred||row.querySelector(titleSelector);
+    const avatarImage=row.querySelector('img[alt]');
+    return clean(title?.textContent||avatarImage?.getAttribute('alt')||'')
+      .replace(/\s+Status is\s+.*$/i,'')
+      .replace(/[’']s (?:profile picture|profile photo|photo|avatar)$/i,'')
+      .replace(/\s+(?:profile picture|profile photo|photo|avatar)$/i,'');
+  }
+  function previewDirection(preview,name){
+    const text=clean(preview);
+    if(/^you(?::|\s+(?:sent|shared|reacted|replied|attached)\b)/i.test(text))return 'outbound';
+    let sender=clean(text.match(/^([^:]{1,80}):\s*/)?.[1]||'');
+    if(!sender)sender=clean(text.match(/^(.{1,80}?)\s+(?:sent|shared|reacted|replied|attached)\b/i)?.[1]||'');
+    if(!sender)return 'unknown';
+    const person=normalize(name),from=normalize(sender);
+    if(!from)return 'unknown';
+    const parts=person.split(' ');
+    return person===from||parts.includes(from)||person.startsWith(from+' ')||from.startsWith(person+' ')?'inbound':'unknown';
+  }
+  function layoutDiagnostics(){
+    const count=selector=>document.querySelectorAll(selector).length;
+    const visible=selector=>[...document.querySelectorAll(selector)].filter(rendered).length;
+    return {
+      path:location.pathname,
+      overlayBubbles:count('.msg-overlay-list-bubble'),
+      overlayRows:count('.msg-overlay-list-bubble__convo-item--v2,.msg-overlay-list-bubble__convo-card-container--v2'),
+      overlaySnippets:visible('.msg-overlay-list-bubble__message-snippet--v2,[class*="message-snippet"]'),
+      conversationCards:count('.msg-conversation-card,.msg-conversation-listitem'),
+      threadLinks:count('a[href*="/messaging/thread/"]')
+    };
+  }
   function rendered(el){
     if(!shown(el))return false;
     for(let node=el;node&&node!==document.documentElement;node=node.parentElement){
@@ -72,7 +113,7 @@
     const found=[],elements=new Set();
     // Search the rendered document, not the first inbox container: LinkedIn can
     // keep a hidden inbox/overlay mounted before the active list in DOM order.
-    const seeds=document.querySelectorAll(snippetSelector+',.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"]');
+    const seeds=document.querySelectorAll(snippetSelector+',.msg-overlay-list-bubble__convo-item--v2,.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"]');
     for(const seed of seeds){
       if(!rendered(seed)||seed.closest('.msg-s-message-list-content,.msg-s-message-list__event-list'))continue;
       let row=seed.closest(rowSelector);
@@ -82,24 +123,27 @@
           if(parent.querySelector(titleSelector)&&parent.querySelector(snippetSelector)&&parent.querySelectorAll(snippetSelector).length===1){row=parent;break;}
         }
       }
+      // Overlay cards nest an inner card inside the clickable row link. Walk out to
+      // the outermost row that still owns exactly this one preview snippet.
+      for(let parent=row?.parentElement;parent&&parent!==document.body;parent=parent.parentElement){
+        if(parent.matches(rowSelector)&&parent.querySelectorAll(snippetSelector).length===1)row=parent;
+      }
       if(!row||elements.has(row)||row.querySelectorAll(snippetSelector).length>1)continue;
       const snippet=row.querySelector(snippetSelector);if(!snippet||!rendered(snippet))continue;
-      const title=row.querySelector(titleSelector);
       const avatarImage=row.querySelector('img[alt]');
-      const name=clean(title?.textContent||avatarImage?.getAttribute('alt')||'');if(generic(name))continue;
+      const name=rowTitle(row);if(generic(name))continue;
       elements.add(row);
       const preview=clean(snippet.textContent);if(!preview)continue;
-      const anchor=row.matches('a[href*="/messaging/thread/"]')?row:row.querySelector('a[href*="/messaging/thread/"]');
+      const anchor=(row.matches('a[href*="/messaging/thread/"]')?row:row.querySelector('a[href*="/messaging/thread/"]'))||(row.closest('a[href*="/messaging/thread/"]'));
       const id=key(anchor?.getAttribute('href')||'');let avatar='';try{avatar=new URL(avatarImage?.src||'').pathname;}catch{}
       const rowKey=row.getAttribute('data-conversation-urn')||row.getAttribute('data-entity-urn')||[name,avatar].join('|');
       const legacyKey=[name,avatar,preview].join('|');
       const profile=row.querySelector('a[href*="/in/"]')?.href||'';
       const {unread,unreadCount}=unreadState(row,snippet);
-      const time=row.querySelector('time,.msg-conversation-listitem__time-stamp,.msg-conversation-card__time-stamp');
+      const time=row.querySelector('time,.msg-overlay-list-bubble-item__time-stamp,.msg-conversation-listitem__time-stamp,.msg-conversation-card__time-stamp');
       const dateLabel=clean(time?.textContent||''),absolute=time?.getAttribute('datetime');
       const resolved=absolute&&/^\d{4}-\d{2}-\d{2}/.test(absolute)?{date:absolute}:messageDate(/^(\d{1,2}):/.test(dateLabel)?'today':dateLabel,/^(\d{1,2}):/.test(dateLabel)?dateLabel:'',Date.now());
-      const sender=preview.match(/^([^:]+):/);
-      const direction=/^You:/i.test(preview)?'outbound':sender&&(normalize(name).split(' ').includes(normalize(sender[1]))||normalize(sender[1])===normalize(name)||normalize(name).startsWith(normalize(sender[1])+' '))?'inbound':'unknown';
+      const direction=previewDirection(preview,name);
       found.push({inbox_rank:found.length,element:row,url:id?'https://www.linkedin.com/messaging/thread/'+id+'/':'',name,preview,rowKey,legacyKey,profile,unread,unreadCount,direction,date:resolved?.date||'',dateLabel});
     }
     return found;
@@ -121,14 +165,14 @@
     const rows=await loadedRows(),found=[],seen=new Set(),unlinked=[];
     for(const row of rows){
       const sender=clean(row.preview.match(/^([^:]+):/)?.[1]);
-      const confirmed=(job.confirmedNames||[]).filter(c=>normalize(c.name)===normalize(row.name)||normalize(c.name)===normalize(sender));
+      const confirmed=(job.confirmedNames||[]).filter(c=>namesMatch(c.name,row.name)||namesMatch(c.name,sender));
       const urls=new Set(confirmed.map(c=>c.url));
       const url=row.url||row.profile||job.knownRows?.[row.rowKey]?.url||job.knownRows?.[row.legacyKey]?.url||(urls.size===1?[...urls][0]:'');
       const {element,rowKey,legacyKey,profile,...entry}=row;
       if(!url){unlinked.push({inbox_rank:row.inbox_rank,preview_key:row.rowKey,date:row.date,dateLabel:row.dateLabel,name:row.name,preview:row.preview,unread:row.unread,unreadCount:row.unreadCount,direction:row.direction});continue;}
       if(seen.has(url))continue;seen.add(url);found.push({...entry,inbox_rank:row.inbox_rank,url,preview_key:row.rowKey});
     }
-    if(!rows.length)throw Error('Sidekick could not recognize this inbox layout. Your conversations were left untouched. Export diagnostics from Help so the layout can be checked.');
+    if(!rows.length)throw Error('Sidekick could not recognize this inbox layout. Your conversations were left untouched. Export diagnostics from Help so the layout can be checked. Layout: '+JSON.stringify(layoutDiagnostics()));
     return {entries:found,skipped:unlinked.length,scanned:rows.length,unread:rows.filter(r=>r.unread).length,unreadMessages:rows.reduce((n,r)=>n+r.unreadCount,0),unlinked};
   }
 
@@ -164,7 +208,7 @@
         if(matches.length!==1)throw Error('The inbox row is missing or ambiguous');
         const row=matches[0];
         if(row.direction!=='inbound'&&row.rowKey!==job.target&&!(job.repliedKeys||[]).includes(row.rowKey))throw Error('Latest preview is no longer an incoming reply; review manually');
-        const trigger=row.element.querySelector('.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"],[role="button"]')||row.element;
+        const trigger=row.element.querySelector('.msg-overlay-list-bubble__convo-item--v2,.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"],[role="button"]')||row.element;
         trigger.click();
         let panel=null;
         for(let i=0;i<30;i++){await pause(200);panel=threadPanel(row.name);if(panel&&key(location.href)&&panel.querySelector('.msg-s-event-listitem__body'))break;panel=null;}

@@ -6,20 +6,52 @@ import memory
 import profiles
 import sending_reader
 
-stop_event=threading.Event()
-lock=threading.Lock()
-thread=None
-progress={'running':False,'done':0,'total':0,'results':[],'current':'','error':''}
+# Kept as the default profile's stop event for compatibility with existing
+# callers; every profile gets its own progress record and stop event below.
+stop_event = threading.Event()
+lock = threading.RLock()
+thread = None
+_states = {}
+
+
+def _state(profile_id=None):
+    profile_id = profile_id or profiles.current_profile_id()
+    with lock:
+        state = _states.get(profile_id)
+        if state is None:
+            state = {
+                'progress': {'running': False, 'done': 0, 'total': 0, 'results': [], 'current': '', 'error': ''},
+                'stop_event': stop_event if profile_id == profiles.default_id() else threading.Event(),
+                'thread': None,
+            }
+            _states[profile_id] = state
+        return state
 
 
 def snapshot(after=0, run_id=None):
+    state = _state()
     with lock:
-        if run_id is not None and run_id != progress.get('run_id'): after=0
-        return dict(progress,results=[dict(r) for r in progress['results'][after:]],cursor=len(progress['results']))
+        progress = state['progress']
+        if run_id is not None and run_id != progress.get('run_id'):
+            after = 0
+        results = progress['results']
+        return dict(progress, results=[dict(r) for r in results[after:]], cursor=len(results))
 
 
 def set_progress(**values):
-    with lock: progress.update(values)
+    state = _state()
+    with lock:
+        state['progress'].update(values)
+
+
+def any_running():
+    with lock:
+        return any(state['progress'].get('running') for state in _states.values())
+
+
+def stop(profile_id=None):
+    with lock:
+        _state(profile_id)['stop_event'].set()
 
 
 def recipients(data):
@@ -48,12 +80,13 @@ def classify(messages,own_name,lead_name):
     return result
 
 
-def inspect(driver,api,name,url,own_name,full_history=False):
+def inspect(driver,api,name,url,own_name,full_history=False,stop=None):
+    stop=stop or _state()['stop_event']
     driver.get(url)
     expected=memory.outreach_assessment(url,name).get('matched_name') or name
     deadline=time.monotonic()+12
     header=''
-    while time.monotonic()<deadline and not stop_event.is_set():
+    while time.monotonic()<deadline and not stop.is_set():
         if api._logged_out(driver): raise RuntimeError('LinkedIn requested login. Check stopped; refresh your session in Outreach.')
         if hasattr(api, '_read_header_name'):
             h_val = api._read_header_name(driver)
@@ -65,8 +98,8 @@ def inspect(driver,api,name,url,own_name,full_history=False):
         if header and api._names_match_simple(expected,header):
             ready=driver.execute_script("return !!document.querySelector('.msg-s-message-list-content,.msg-s-message-list,.msg-form__contenteditable');")
             if ready: break
-        stop_event.wait(.2)
-    if stop_event.is_set(): raise InterruptedError('Stopped before this conversation was verified.')
+        stop.wait(.2)
+    if stop.is_set(): raise InterruptedError('Stopped before this conversation was verified.')
     if not header or not api._names_match_simple(expected,header): raise ValueError('The opened recipient could not be verified; no sending is allowed.')
     requested=urlparse(url).path
     if requested.startswith('/messaging/thread/') and urlparse(driver.current_url).path.rstrip('/')!=requested.rstrip('/'):
@@ -75,7 +108,7 @@ def inspect(driver,api,name,url,own_name,full_history=False):
     if scraped:
         messages = classify(scraped, own_name, header)
     else:
-        loaded = sending_reader.read(driver, header, stop_event, timeout=10)
+        loaded = sending_reader.read(driver, header, stop, timeout=10)
         if loaded is None: raise ValueError('The recipient message panel did not finish loading.')
         messages = classify(loaded, own_name, header)
     if not messages:
@@ -86,7 +119,7 @@ def inspect(driver,api,name,url,own_name,full_history=False):
     stable=0;previous=None
     merged={}
     for _ in range(16 if full_history else 1):
-        if stop_event.is_set(): raise InterruptedError('Stopped before this conversation was verified.')
+        if stop.is_set(): raise InterruptedError('Stopped before this conversation was verified.')
         check_candidates = [api._read_header_name(driver)] if hasattr(api, '_read_header_name') else sending_reader.header_candidates(driver)
         if header not in [memory.clean_contact_name(value) for value in check_candidates]: raise ValueError('Conversation changed while checking.')
         for m in messages: merged[(m.get('sender'),m.get('text'),m.get('time'))]=m
@@ -97,7 +130,7 @@ def inspect(driver,api,name,url,own_name,full_history=False):
         if not full_history: break
         scrolled=driver.execute_script("const lists=[...document.querySelectorAll('.msg-s-message-list-content')].filter(e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]'));const l=lists.length===1?lists[0]:null;if(!l)return false;let e=l;while(e.parentElement&&e.scrollHeight<=e.clientHeight)e=e.parentElement;e.scrollTop=0;e.dispatchEvent(new Event('scroll',{bubbles:true}));return true;")
         if not scrolled: raise ValueError('The message history could not be isolated for scrolling. Held for review.')
-        stop_event.wait(.6)
+        stop.wait(.6)
         messages=classify(api._scrape_full_transcript(driver,header),own_name,header)
     messages=list(merged.values())
     profile=driver.execute_script("return document.querySelector('.msg-thread__top-controls a[href*=\"/in/\"],.msg-s-profile-card a[href*=\"/in/\"]')?.href||null;")
@@ -108,6 +141,8 @@ def inspect(driver,api,name,url,own_name,full_history=False):
 
 
 def run(api,rows,cookie,own_name,full_history=False):
+    state=_state()
+    stop=state['stop_event']
     driver=None
     try:
         options=api.Options();options.add_argument('--start-maximized')
@@ -118,9 +153,9 @@ def run(api,rows,cookie,own_name,full_history=False):
         api.set_session_cookie(driver,cookie)
         # Direct supplied URLs follow; no feed browsing or AI calls.
         for i,(name,url) in enumerate(rows):
-            if stop_event.is_set(): break
+            if stop.is_set(): break
             set_progress(current=name)
-            try: result=inspect(driver,api,name,url,own_name,full_history)
+            try: result=inspect(driver,api,name,url,own_name,full_history,stop=stop)
             except InterruptedError: break
             except RuntimeError: raise
             except Exception as error:
@@ -128,17 +163,18 @@ def run(api,rows,cookie,own_name,full_history=False):
                 c=memory.remember(url,name)
                 if c.get('status') not in ('replied','dnc'):memory.update(c['url'],{'status':'needs_check'})
             with lock:
-                progress['results'].append(result);progress['done']=i+1
+                state['progress']['results'].append(result);state['progress']['done']=i+1
     except Exception as error: set_progress(error=str(error)[:240])
     finally:
         if driver:
             try: driver.quit()
             except Exception: pass
-        set_progress(running=False,current='',stopped=stop_event.is_set(),finished_at=time.time())
+        set_progress(running=False,current='',stopped=stop.is_set(),finished_at=time.time())
 
 
 def start(api,data):
     global thread
+    state=_state()
     rows=recipients(data)
     cookie=data.get('li_at','').strip()
     if not cookie: raise ValueError('Add your LinkedIn session in Outreach connection settings first.')
@@ -149,11 +185,13 @@ def start(api,data):
     own_name=data.get('own_name') or (json.loads(row[0]).get('own_name') if row else '') or (own_saved[0] if own_saved else '')
     if not own_name: raise ValueError('Save your LinkedIn display name in Sidekick settings first.')
     with lock:
-        if progress['running']: raise ValueError('A live check is already running.')
+        if any_running(): raise ValueError('A live check is already running.')
         with memory.connect() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('own_name',?)",(own_name,))
-        stop_event.clear()
-        progress.update(running=True,done=0,total=len(rows),results=[],current='',error='',stopped=False,started_at=time.time(),run_id=str(time.time_ns()))
-        thread=threading.Thread(target=profiles.bind(run),args=(api,rows,cookie,own_name,bool(data.get('full_history'))),daemon=True)
-        thread.start()
+        state['stop_event'].clear()
+        state['progress'].update(running=True,done=0,total=len(rows),results=[],current='',error='',stopped=False,started_at=time.time(),run_id=str(time.time_ns()))
+        worker=threading.Thread(target=profiles.bind(run),args=(api,rows,cookie,own_name,bool(data.get('full_history'))),daemon=True)
+        state['thread']=worker
+        thread=worker
+        worker.start()
     return snapshot()

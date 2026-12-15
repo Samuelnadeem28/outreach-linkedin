@@ -1,5 +1,5 @@
 /* Persisted job controller. Only an acknowledged job may advance the queue. */
-const VERSION='2.10.0';
+const VERSION='2.11.0';
 const BASE='http://127.0.0.1:5001/api/memory';
 const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:false,autoCheckMinutes:10,lastAutoCheck:0};
 let serial=Promise.resolve();
@@ -104,7 +104,15 @@ async function startJob(kind,target=null,attempt=0){
   const tab=preferred|| (tabs.length===1?tabs[0]:null);
   if(!tab&&tabs.length>1){await write({enabled:false,status:'More than one inbox is open. Select the inbox tab you want, then check from Sidekick.'});return;}
   if(!tab){await write({enabled:false,status:'Open your LinkedIn inbox, then request a preview check.'});return;}
-  const job={id:crypto.randomUUID(),runId:s.runId,kind,target,capturedPreviews:Object.fromEntries(Object.values(s.contacts).filter(c=>c.captured_preview&&c.preview_key).map(c=>[c.preview_key,c.captured_preview])),repliedKeys:s.targets.filter(c=>['replied','dnc'].includes(c.status)).flatMap(c=>c.preview_keys||[]),tabId:tab.id,url:tab.url,started:Date.now(),deadline:Date.now()+(kind==='capture_replies'?310000:15000),attempt:0,lastProgress:Date.now(),ownName:s.ownName,knownRows:{...Object.fromEntries(s.targets.flatMap(c=>(c.preview_keys||[]).map(key=>[key,{url:c.url}]))),...s.rowCache},confirmedNames:s.targets.flatMap(c=>(c.preview_names||[]).map(name=>({name,url:c.url})))};
+  const linkedNames=new Map();
+  for(const c of s.targets){
+    for(const name of new Set([...(c.preview_names||[]),c.name].map(v=>String(v||'').trim()).filter(Boolean))){
+      const key=name.toLowerCase(), previous=linkedNames.get(key);
+      if(previous&&previous.url!==c.url){previous.ambiguous=true;continue;}
+      linkedNames.set(key,{name,url:c.url,ambiguous:!!previous?.ambiguous});
+    }
+  }
+  const job={id:crypto.randomUUID(),runId:s.runId,kind,target,capturedPreviews:Object.fromEntries(Object.values(s.contacts).filter(c=>c.captured_preview&&c.preview_key).map(c=>[c.preview_key,c.captured_preview])),repliedKeys:s.targets.filter(c=>['replied','dnc'].includes(c.status)).flatMap(c=>c.preview_keys||[]),tabId:tab.id,url:tab.url,started:Date.now(),deadline:Date.now()+(kind==='capture_replies'?310000:15000),attempt:0,lastProgress:Date.now(),ownName:s.ownName,knownRows:{...Object.fromEntries(s.targets.flatMap(c=>(c.preview_keys||[]).map(key=>[key,{url:c.url}]))),...s.rowCache},confirmedNames:[...linkedNames.values()].filter(item=>!item.ambiguous).map(({name,url})=>({name,url}))};
   await write({job,status:'Checking visible inbox previews'});
   launchDelivery(job);
 }

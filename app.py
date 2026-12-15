@@ -1,4 +1,5 @@
 import sending_reader
+import runtime
 from flask import Flask, render_template, request, jsonify, send_file
 import threading
 import time
@@ -239,10 +240,38 @@ VISIT_SECTION_EVERY = 8
 SESSION_REFRESH_EVERY = 15
 
 automation_thread = None
-pause_event = threading.Event()
-stop_event = threading.Event()
+
+
+class ProfileEvent:
+    """Event-like proxy bound to the active account's runtime state.
+
+    Web requests resolve the account from the browser, while background jobs
+    run inside profiles.bind() so they resolve the account that started them.
+    """
+
+    def __init__(self, key):
+        self.key = key
+
+    def _event(self):
+        return runtime.state()[self.key]
+
+    def set(self):
+        return self._event().set()
+
+    def clear(self):
+        return self._event().clear()
+
+    def is_set(self):
+        return self._event().is_set()
+
+    def wait(self, timeout=None):
+        return self._event().wait(timeout)
+
+
+pause_event = ProfileEvent('pause_event')
+stop_event = ProfileEvent('stop_event')
 worker_start_lock = threading.Lock()
-skip_event = threading.Event()  # abort/skip the CURRENT lead during the review window
+skip_event = ProfileEvent('skip_event')  # abort/skip the CURRENT lead during the review window
 dm_status_dict = {}
 run_metrics = {}
 
@@ -268,13 +297,36 @@ def should_log(line):
     return True
 
 
-class FilteredLogQueue(queue.Queue):
+class ProfileLogQueue:
+    """Log queue belonging to the active account.
+
+    Background threads are bound to their profile by profiles.bind(), while
+    web requests resolve the account from the browser cookie, so the same
+    proxy keeps each account's activity separate.
+    """
+
     def put(self, item, block=True, timeout=None):
         if should_log(str(item)):
-            super().put(item, block, timeout)
+            runtime.state()['logs'].put(item, block, timeout)
+
+    def get_nowait(self):
+        return runtime.state()['logs'].get_nowait()
+
+    @property
+    def queue(self):
+        return runtime.state()['logs'].queue
+
+    @property
+    def mutex(self):
+        return runtime.state()['logs'].mutex
 
 
-log_queue = FilteredLogQueue()
+log_queue = ProfileLogQueue()
+
+
+def _running_for_current(kind):
+    thread = runtime.state().get(kind)
+    return bool(thread and thread.is_alive())
 
 
 # System-wide abort hotkey — fires no matter which window is focused (the
@@ -290,8 +342,13 @@ def register_global_hotkey():
     if keyboard is None or _hotkey_registered:
         return
     def _on_skip():
-        skip_event.set()
-        log_queue.put("[SKIP] Global Esc pressed — aborting current message.")
+        runtime.set_all('skip_event')
+        message = "[SKIP] Global Esc pressed — aborting current message."
+        owner = runtime.active_profile('automation_thread')
+        if owner:
+            profiles.bind_with(owner, lambda: log_queue.put(message))()
+        else:
+            log_queue.put(message)
     try:
         keyboard.add_hotkey(GLOBAL_SKIP_HOTKEY, _on_skip, suppress=False)
         _hotkey_registered = True
@@ -601,10 +658,15 @@ Return ONLY JSON:
 
 
 def run_scrape(li_at, leads, do_notes):
-    global scrape_results, scrape_status
+    global scrape_results, scrape_status, scrape_stop
+    state = runtime.state()
+    scrape_results = state['scrape_results']
+    scrape_results.clear()
+    scrape_status = state['scrape_status']
+    scrape_status.clear()
+    scrape_status.update(running=True, done=0, total=len(leads))
+    scrape_stop = state['scrape_stop']
     scrape_stop.clear()
-    scrape_results = []
-    scrape_status = {"running": True, "done": 0, "total": len(leads)}
     driver = None
     try:
         log_queue.put(f"[SCRAPE] Starting scrape of {len(leads)} conversations...")
@@ -724,12 +786,12 @@ def index():
 @app.route("/scrape", methods=["POST"])
 def scrape():
     import live_check
-    if live_check.snapshot()['running']:
+    if live_check.any_running():
         return jsonify(status='error',message='A live recipient check is running.'), 409
     global scrape_thread
-    if scrape_thread and scrape_thread.is_alive():
+    if runtime.any_thread('scrape_thread'):
         return jsonify({"status": "already_running"})
-    if automation_thread and automation_thread.is_alive():
+    if runtime.any_thread('automation_thread'):
         return jsonify({"status": "error", "message": "Stop the outreach run before scraping."})
     data = request.json or {}
     li_at = data.get("li_at")
@@ -744,6 +806,7 @@ def scrape():
     leads = list(zip(names, urls)) if names and len(names) == len(urls) else [("", u) for u in urls]
     do_notes = data.get("ai_notes", True)
     scrape_thread = threading.Thread(target=profiles.bind(run_scrape), args=(li_at, leads, do_notes))
+    runtime.state()['scrape_thread'] = scrape_thread
     scrape_thread.start()
     return jsonify({"status": "started", "total": len(leads)})
 
@@ -756,7 +819,7 @@ def live_recipient_check():
         try: after=max(0,int(request.args.get('after',0)))
         except ValueError: return jsonify(error='Invalid progress cursor'),400
         return jsonify(live_check.snapshot(after,request.args.get('run_id')))
-    if (automation_thread and automation_thread.is_alive()) or (scrape_thread and scrape_thread.is_alive()):
+    if runtime.any_thread('automation_thread') or runtime.any_thread('scrape_thread'):
         return jsonify(error='Stop the current outreach or scrape before starting a separate live check.'),409
     try: return jsonify(live_check.start(sys.modules[__name__],request.get_json() or {}))
     except ValueError as e: return jsonify(error=str(e)),400
@@ -765,18 +828,21 @@ def live_recipient_check():
 @app.post('/api/memory/live-check/stop')
 def stop_live_recipient_check():
     import live_check
-    live_check.stop_event.set()
+    live_check.stop()
     return jsonify(status='stopping')
 
 
 @app.route("/scrape_results")
 def scrape_results_route():
-    return jsonify({"status": scrape_status, "results": scrape_results})
+    state = runtime.state()
+    return jsonify({"status": state['scrape_status'], "results": state['scrape_results']})
 
 
 @app.route("/scrape_stop", methods=["POST"])
 def scrape_stop_route():
-    scrape_stop.set()
+    if not _running_for_current('scrape_thread'):
+        return jsonify({"status": "not_running", "message": "This account has no scrape in progress."}), 409
+    runtime.state()['scrape_stop'].set()
     log_queue.put("[SCRAPE] Stop requested.")
     return jsonify({"status": "stopping"})
 
@@ -793,12 +859,12 @@ def start():
 
 def _start_batch():
     import live_check
-    if live_check.snapshot()['running']:
+    if live_check.any_running():
         return jsonify(status='error',message='Wait for the live recipient check to finish, then review the updated batch.'), 409
-    global automation_thread, pause_event, stop_event
-    if automation_thread and automation_thread.is_alive():
+    global automation_thread
+    if runtime.any_thread('automation_thread'):
         return jsonify({"status": "already_running"})
-    if scrape_thread and scrape_thread.is_alive():
+    if runtime.any_thread('scrape_thread'):
         return jsonify({"status": "error", "message": "A scrape is running. Let it finish or stop it first."})
     data = request.json
     if not data:
@@ -904,8 +970,13 @@ def _start_batch():
 
     def run_automation():
         global dm_status_dict, run_metrics
-        run_metrics = dict(started_at=time.time(), confirmed_messages=0, total=len(leads))
-        dm_status_dict = {str(i): {"name": n, "url": u, "status": "pending", "attempts": 0, "last_msg": "Waiting for this row"} for i, (n, u) in enumerate(leads)}
+        runtime_state = runtime.state()
+        run_metrics = runtime_state['run_metrics']
+        run_metrics.clear()
+        run_metrics.update(started_at=time.time(), confirmed_messages=0, total=len(leads))
+        dm_status_dict = runtime_state['dm_status_dict']
+        dm_status_dict.clear()
+        dm_status_dict.update({str(i): {"name": n, "url": u, "status": "pending", "attempts": 0, "last_msg": "Waiting for this row"} for i, (n, u) in enumerate(leads)})
         driver = None
         try:
             log_queue.put("[INFO] Automation started.")
@@ -1750,12 +1821,15 @@ def _start_batch():
             run_metrics.setdefault('finished_at',time.time())
 
     automation_thread = threading.Thread(target=profiles.bind(run_automation))
+    runtime.state()['automation_thread'] = automation_thread
     automation_thread.start()
     return jsonify({"status": "started"})
 
 
 @app.route("/pause", methods=["POST"])
 def pause():
+    if not _running_for_current('automation_thread'):
+        return jsonify({"status": "not_running", "message": "This account has no outreach run in progress."}), 409
     pause_event.set()
     log_queue.put("[PAUSED] Automation paused.")
     return jsonify({"status": "paused"})
@@ -1763,6 +1837,8 @@ def pause():
 
 @app.route("/resume", methods=["POST"])
 def resume():
+    if not _running_for_current('automation_thread'):
+        return jsonify({"status": "not_running", "message": "This account has no outreach run in progress."}), 409
     pause_event.clear()
     log_queue.put("[RESUMED] Automation resumed.")
     return jsonify({"status": "resumed"})
@@ -1771,6 +1847,8 @@ def resume():
 @app.route("/skip", methods=["POST"])
 def skip():
     # Abort the CURRENT message during its review window and move to the next lead.
+    if not _running_for_current('automation_thread'):
+        return jsonify({"status": "not_running", "message": "This account has no outreach run in progress."}), 409
     skip_event.set()
     log_queue.put("[SKIP] Skip requested - aborting current message.")
     return jsonify({"status": "skip_requested"})
@@ -1778,6 +1856,8 @@ def skip():
 
 @app.route("/stop", methods=["POST"])
 def stop():
+    if not _running_for_current('automation_thread'):
+        return jsonify({"status": "not_running", "message": "This account has no outreach run in progress."}), 409
     stop_event.set()
     log_queue.put("[STOP] Automation stopping...")
     return jsonify({"status": "stopping"})
@@ -1785,15 +1865,29 @@ def stop():
 
 @app.route("/reset", methods=["POST"])
 def reset():
-    global automation_thread, pause_event, stop_event
+    global automation_thread
+    state = runtime.state()
+    current_thread = state.get('automation_thread')
+    legacy_thread = automation_thread
+    if current_thread and current_thread.is_alive():
+        live_thread, foreign = current_thread, False
+    elif legacy_thread and legacy_thread.is_alive():
+        owner = runtime.profile_for_thread(legacy_thread)
+        foreign = bool(owner) and owner != profiles.current_profile_id()
+        live_thread = None if foreign else legacy_thread
+    else:
+        live_thread, foreign = None, False
+    if foreign:
+        return jsonify({"status": "busy", "message": "The other account has an outreach run in progress."}), 409
     stop_event.set()
     pause_event.clear()
-    if automation_thread and automation_thread.is_alive():
+    if live_thread is not None:
         return jsonify({"status": "stopping", "message": "Wait for the worker to stop before resetting."}), 409
     skip_event.clear()
     with log_queue.mutex:
         log_queue.queue.clear()
     automation_thread = None
+    state['automation_thread'] = None
     stop_event.clear()
     log_queue.put("[RESET] Automation reset. Ready to start from beginning.")
     return jsonify({"status": "reset"})
@@ -1801,17 +1895,20 @@ def reset():
 
 @app.get("/run_status")
 def run_status():
-    running = bool(automation_thread and automation_thread.is_alive())
-    rows = {key:dict(row) for key,row in dm_status_dict.copy().items()}
-    counts = {status:sum(r.get('status') == status for r in rows.values()) for status in ('sent','reply','skip','failed','uncertain','pending')}
-    started = run_metrics.get('started_at', 0)
-    elapsed = max(0,(run_metrics.get('finished_at') or time.time()) - started) if started else 0
-    confirmed = run_metrics.get('confirmed_messages', 0)
+    state = runtime.state()
+    thread = state.get('automation_thread')
+    running = bool(thread and thread.is_alive())
+    rows = {key: dict(row) for key, row in state['dm_status_dict'].copy().items()}
+    metrics = state['run_metrics']
+    counts = {status: sum(r.get('status') == status for r in rows.values()) for status in ('sent','reply','skip','failed','uncertain','pending')}
+    started = metrics.get('started_at', 0)
+    elapsed = max(0,(metrics.get('finished_at') or time.time()) - started) if started else 0
+    confirmed = metrics.get('confirmed_messages', 0)
     processed = sum(v for k,v in counts.items() if k != 'pending')
     rate = confirmed * 3600 / elapsed if elapsed >= 10 else 0
     eta = counts['pending'] * elapsed / processed if processed and running else None
-    return jsonify(rows=rows, running=running, paused=pause_event.is_set(), counts=counts,
-        metrics=dict(current=run_metrics.get("current", "") if running else "", elapsed_seconds=round(elapsed), confirmed_messages=confirmed, messages_per_hour=round(rate), remaining_seconds=round(eta) if eta is not None else None))
+    return jsonify(rows=rows, running=running, paused=running and pause_event.is_set(), counts=counts,
+        metrics=dict(current=metrics.get("current", "") if running else "", elapsed_seconds=round(elapsed), confirmed_messages=confirmed, messages_per_hour=round(rate), remaining_seconds=round(eta) if eta is not None else None))
 
 
 @app.route("/logs")
@@ -1873,7 +1970,7 @@ def download_status():
         cell.fill = blue_fill
         cell.font = white_font
         cell.alignment = Alignment(horizontal="center", vertical="center")
-    for name, info in dm_status_dict.items():
+    for name, info in runtime.state()['dm_status_dict'].items():
         ws.append([
             info.get("name", name),
             info.get("status", ""),
@@ -1890,10 +1987,10 @@ def download_status():
 def _profiles_busy():
     try:
         import live_check
-        live = bool(live_check.snapshot()["running"])
+        live = bool(live_check.any_running())
     except Exception:
         live = False
-    return bool((automation_thread and automation_thread.is_alive()) or (scrape_thread and scrape_thread.is_alive()) or live)
+    return bool(runtime.any_thread('automation_thread') or runtime.any_thread('scrape_thread') or live)
 
 
 profiles.set_busy_check(_profiles_busy)
