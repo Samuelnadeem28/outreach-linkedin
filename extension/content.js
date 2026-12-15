@@ -1,6 +1,6 @@
 /* Preview reader: no conversation clicks, scrolling, or navigation. */
 (() => {
-  const VERSION='2.12.0';
+  const VERSION='2.13.0';
   if(window.__sidekickPreview?.version===VERSION)return;
   if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();
@@ -83,7 +83,7 @@
   // shadow-DOM builds). It reads only already-loaded, visible text.
   const MONTHS='jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
   const WEEKDAYS='mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?';
-  const timePattern=new RegExp('^(?:just now|now|today|yesterday|\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?m\\.?)?|\\d{1,2}\\s*(?:m|min|mins|h|hr|hrs|d|day|days|w|wk|wks|mo|mos|y|yr|yrs)|(?:'+WEEKDAYS+')|(?:'+MONTHS+')\\s+\\d{1,2}(?:,?\\s*\\d{4})?|\\d{1,2}\\s+(?:'+MONTHS+')(?:\\s+\\d{4})?|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|\\d{4}-\\d{2}-\\d{2})$','i');
+  const timePattern=new RegExp('^(?:just now|now|today|yesterday|\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?m\\.?)?|\\d{1,2}\\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)(?:\\s+ago)?|(?:'+WEEKDAYS+')|(?:'+MONTHS+')\\s+\\d{1,2}(?:,?\\s*\\d{4})?|\\d{1,2}\\s+(?:'+MONTHS+')(?:\\s+\\d{4})?|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|\\d{4}-\\d{2}-\\d{2})$','i');
   const previewPattern=/^(?:you(?::|\s+(?:sent|shared|reacted|replied|attached)\b)|[^:\n]{1,60}:\s|[^\n]{1,60}\s+(?:sent|shared|reacted|replied|attached)\b)/i;
   function styleVisible(el){
     for(let node=el;node&&node.nodeType===1;node=compParent(node)){
@@ -111,6 +111,15 @@
           if(child.shadowRoot)visit(child.shadowRoot);
           visit(child);
         }
+      }
+    };
+    visit(root);
+  }
+  function eachElement(root,fn){
+    const visit=scope=>{
+      for(const el of scope.querySelectorAll('*')){
+        fn(el);
+        if(el.shadowRoot)visit(el.shadowRoot);
       }
     };
     visit(root);
@@ -190,6 +199,13 @@
     const datetime=timeEl?.getAttribute('datetime')||f.el.closest('[datetime]')?.getAttribute('datetime')||'';
     if(timeEl)return {text:clean(timeEl.textContent)||f.text,datetime};
     if(f.text.length<=30&&timePattern.test(f.text))return {text:f.text,datetime};
+    if(f.text.length<=30&&/^(?:just now|now|today|yesterday|.*\d{1,2}:\d{2}.*)$/i.test(f.text)){
+      let node=f.el;
+      for(let depth=0;depth<4&&node&&node.nodeType===1;depth++,node=compParent(node)){
+        const cls=String(node.getAttribute('class')||'');
+        if(/(^|[-_\s])(?:timestamp|time-stamp|timeStamp|conversation-time|message-time|date)(?:$|[-_\s])/i.test(cls)&&clean(node.textContent).length<=30)return {text:clean(node.textContent),datetime};
+      }
+    }
     return null;
   }
   function analyzeRow(el){
@@ -210,7 +226,7 @@
       const rect=img.getBoundingClientRect();
       return rect.width>=18&&rect.height>=18&&rect.width<=110&&rect.height<=110;
     });
-    if(images.length>2)return null;
+    if(images.length>1)return null;
     let timeLabel='',datetime='',timeCount=0;
     const content=[];
     for(const line of lines){
@@ -247,15 +263,30 @@
       name=cleanName(texts.shift()||'');
     }
     if(!name||name.length>90||generic(name)||/^\d+$/.test(name))return null;
-    if(texts.filter(text=>previewPattern.test(text)).length>1)return null;
+    if(!timeLabel)return null;
     const preview=clean(texts.join(' '));
-    if(!preview||preview.length>600||!previewPattern.test(preview))return null;
-    const previewEl=content.find(line=>previewPattern.test(line.text))?.frags[0]?.el||el;
+    if(!preview||preview.length>600)return null;
+    const previewEl=content.find(line=>previewPattern.test(line.text))?.frags[0]?.el||content[content.length-1]?.frags[0]?.el||el;
     return {name,preview,timeLabel,datetime,previewEl,avatarImage:images[0]||null};
   }
   function findThreadAnchor(row){
     const candidates=[row,...row.querySelectorAll('a[href],[data-href],[data-url]')];
     return candidates.find(el=>key(el.getAttribute?.('href')||el.getAttribute?.('data-href')||el.getAttribute?.('data-url')||el.href||''))||null;
+  }
+  function isOverlayRow(el){
+    const rect=el.getBoundingClientRect();
+    const vw=window.innerWidth||document.documentElement.clientWidth||0;
+    const vh=window.innerHeight||document.documentElement.clientHeight||0;
+    if(!vw||!vh||rect.width>480||rect.left<vw*0.35)return false;
+    for(let node=el,depth=0;node&&node.nodeType===1&&depth<14;depth++,node=compParent(node)){
+      const style=getComputedStyle(node);
+      if(style.position==='fixed'||style.position==='sticky'){
+        const box=node.getBoundingClientRect();
+        if((box.width>=220&&box.width<=620&&box.height>=120&&box.left>=vw*0.25)||(rect.left>=vw*0.45&&rect.top>=vh*0.1))return true;
+      }
+    }
+    // Outside the messaging page, a right-lower stack is the floating box.
+    return !location.pathname.startsWith('/messaging/')&&rect.left>=vw*0.5&&rect.top>=vh*0.12;
   }
   function genericEntries(){
     const seeds=new Set();
@@ -272,6 +303,30 @@
       if(el.closest('.msg-s-message-list-content,.msg-s-message-list__event-list,.msg-s-message-list'))return;
       seeds.add(el);
       if(seeds.size>=900)return;
+    });
+    // Avatars and semantic/class time nodes also seed rows, even when the
+    // preview text has no sender prefix or the displayed time is unusual.
+    eachElement(document,el=>{
+      if(seeds.size>=900)return;
+      const tag=el.tagName;
+      if(tag==='IMG'){
+        if(!styleVisible(el))return;
+        const rect=el.getBoundingClientRect();
+        if(rect.width<18||rect.width>96||rect.height<18||rect.height>96)return;
+        if(Math.abs(rect.width-rect.height)>Math.max(8,Math.min(rect.width,rect.height)*0.35))return;
+        if(el.closest('.msg-s-message-list-content,.msg-s-message-list__event-list,.msg-s-message-list'))return;
+        seeds.add(el);
+      }else if(tag==='TIME'||el.hasAttribute?.('datetime')){
+        if(!styleVisible(el)||clean(el.textContent).length>30)return;
+        if(el.closest('.msg-s-message-list-content,.msg-s-message-list__event-list,.msg-s-message-list'))return;
+        seeds.add(el);
+      }else{
+        const cls=String(el.getAttribute?.('class')||'');
+        if(!/(^|[-_\s])(?:timestamp|time-stamp|timeStamp|conversation-time|message-time)(?:$|[-_\s])/i.test(cls))return;
+        if(!styleVisible(el)||clean(el.textContent).length>30)return;
+        if(el.closest('.msg-s-message-list-content,.msg-s-message-list__event-list,.msg-s-message-list'))return;
+        seeds.add(el);
+      }
     });
     if(!seeds.size)return [];
     const analysis=new Map(),rowMap=new Map();
@@ -301,8 +356,13 @@
       const ra=a.el.getBoundingClientRect(),rb=b.el.getBoundingClientRect();
       return ra.top-rb.top||ra.left-rb.left;
     });
+    // The floating messaging box at the lower right is the source of truth
+    // when it is visible; otherwise read the full-page conversation list.
+    const overlayRows=rows.filter(item=>isOverlayRow(item.el));
+    const inboxPath=location.pathname.startsWith('/messaging/');
+    const selected=overlayRows.length?overlayRows:(inboxPath?rows:[]);
     const found=[];
-    for(const item of rows){
+    for(const item of selected){
       const row=item.el;
       const {unread,unreadCount}=unreadState(row,item.previewEl||row);
       const dateLabel=clean(item.timeLabel||'');
@@ -416,7 +476,6 @@
   }
 
   async function collect(job){
-    if(!location.pathname.startsWith('/messaging/'))throw Error('Open the LinkedIn messaging inbox, then check again.');
     const rows=await loadedRows(),found=[],seen=new Set(),unlinked=[];
     for(const row of rows){
       const sender=clean(row.preview.match(/^([^:]+):/)?.[1]);
@@ -427,7 +486,7 @@
       if(!url){unlinked.push({inbox_rank:row.inbox_rank,preview_key:row.rowKey,date:row.date,dateLabel:row.dateLabel,name:row.name,preview:row.preview,unread:row.unread,unreadCount:row.unreadCount,direction:row.direction});continue;}
       if(seen.has(url))continue;seen.add(url);found.push({...entry,inbox_rank:row.inbox_rank,url,preview_key:row.rowKey});
     }
-    if(!rows.length)throw Error('Sidekick could not recognize this inbox layout. Your conversations were left untouched. Export diagnostics from Help so the layout can be checked. Layout: '+JSON.stringify(layoutDiagnostics()));
+    if(!rows.length)throw Error('Sidekick could not recognize this inbox layout. Your conversations were left untouched.'+(location.pathname.startsWith('/messaging/')?'':' Open the LinkedIn messaging box at the bottom right so its conversation list is visible, then check again.')+' Export diagnostics from Help so the layout can be checked. Layout: '+JSON.stringify(layoutDiagnostics()));
     return {entries:found,skipped:unlinked.length,scanned:rows.length,unread:rows.filter(r=>r.unread).length,unreadMessages:rows.reduce((n,r)=>n+r.unreadCount,0),unlinked};
   }
 

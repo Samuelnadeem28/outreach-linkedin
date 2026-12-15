@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Outreach Sidekick",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "description": "Local conversation memory for the Outreach console.",
   "permissions": [
     "storage",
@@ -23,10 +23,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.linkedin.com/messaging/*",
-        "https://www.linkedin.com/login*",
-        "https://www.linkedin.com/checkpoint/*",
-        "https://www.linkedin.com/authwall*"
+        "https://www.linkedin.com/*"
       ],
       "js": [
         "content.js"

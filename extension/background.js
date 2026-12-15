@@ -1,6 +1,7 @@
 /* Persisted job controller. Only an acknowledged job may advance the queue. */
-const VERSION='2.12.0';
+const VERSION='2.13.0';
 const BASE='http://127.0.0.1:5001/api/memory';
+const linkedInTab=tab=>{try{const u=new URL(tab?.url||'');return u.protocol==='https:'&&u.hostname==='www.linkedin.com'&&!/^\/(?:login|checkpoint|authwall|signup|uas\/)/.test(u.pathname);}catch{return false;}};
 const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:false,autoCheckMinutes:10,lastAutoCheck:0};
 let serial=Promise.resolve();
 function enqueue(fn){const promise=serial.then(fn);serial=promise.catch(()=>{});return promise;}
@@ -83,7 +84,7 @@ async function deliver(job){
   try{
     const state=await read();if(!state.enabled||state.job?.id!==job.id)return;
     const tab=await getTab(job.tabId);
-    if(!tab?.url?.startsWith('https://www.linkedin.com/messaging/'))throw Error('The inbox tab was closed or changed. Open messaging and check again.');
+    if(!tab||!linkedInTab(tab))throw Error('The LinkedIn tab was closed or changed. Open the messaging box or inbox and check again.');
     let ping;try{ping=await bounded(chrome.tabs.sendMessage(job.tabId,{type:'previewPing'}));}catch{}
     if(ping?.version!==VERSION){
       await enqueue(()=>write({status:'Connecting to your open inbox…'}));
@@ -98,12 +99,13 @@ async function deliver(job){
 async function startJob(kind,target=null,attempt=0){
   let s=await read();if(!s.enabled)return;
   if(!['discover','capture_replies'].includes(kind))throw Error('Automatic conversation opening is disabled.');
-  const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/messaging/*'})).filter(t=>t.url?.startsWith('https://www.linkedin.com/messaging/'));
+  const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/*'})).filter(linkedInTab);
   const current=await chrome.tabs.query({active:true,currentWindow:true});
   const preferred=current.find(t=>t.active&&tabs.some(inbox=>inbox.id===t.id));
-  const tab=preferred|| (tabs.length===1?tabs[0]:null);
-  if(!tab&&tabs.length>1){await write({enabled:false,status:'More than one inbox is open. Select the inbox tab you want, then check from Sidekick.'});return;}
-  if(!tab){await write({enabled:false,status:'Open your LinkedIn inbox, then request a preview check.'});return;}
+  const inboxTabs=tabs.filter(t=>t.url?.startsWith('https://www.linkedin.com/messaging/'));
+  const tab=preferred||(inboxTabs.length===1?inboxTabs[0]:null)||(tabs.length===1?tabs[0]:null);
+  if(!tab&&tabs.length>1){await write({enabled:false,status:'More than one LinkedIn tab is open. Select the tab with the messaging box or inbox, then check from Sidekick.'});return;}
+  if(!tab){await write({enabled:false,status:'Open your LinkedIn inbox or messaging box, then request a preview check.'});return;}
   const linkedNames=new Map();
   for(const c of s.targets){
     for(const name of new Set([...(c.preview_names||[]),c.name].map(v=>String(v||'').trim()).filter(Boolean))){
@@ -158,7 +160,7 @@ async function tick(){
     // opens a conversation, scrolls, clicks, or activates a tab.
     const interval=Math.max(5,Number(s.autoCheckMinutes)||10)*60000;
     if(Date.now()-(s.lastAutoCheck||0)>=interval){
-      const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/messaging/*'})).filter(t=>t.status==='complete');
+      const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/*'})).filter(t=>t.status==='complete'&&linkedInTab(t));
       if(tabs.length===1){
         await write({lastAutoCheck:Date.now(),enabled:true,runId:crypto.randomUUID(),status:'Automatic preview check'});
         await startJob('discover');
