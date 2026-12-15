@@ -1,6 +1,7 @@
-/* Preview reader: no conversation clicks, scrolling, or navigation. */
+/* Preview reader: no conversation clicks or navigation. The list is only
+   scrolled when the user enables the scroll option for a preview check. */
 (() => {
-  const VERSION='2.13.0';
+  const VERSION='2.14.0';
   if(window.__sidekickPreview?.version===VERSION)return;
   if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();
@@ -461,7 +462,12 @@
   }
   function entries(){
     const found=primaryEntries();
-    return found.length?found:genericEntries();
+    if(found.length){
+      // Prefer the visible lower-right messaging box over a full-page list.
+      const overlay=found.filter(row=>isOverlayRow(row.element));
+      return overlay.length?overlay:found;
+    }
+    return genericEntries();
   }
   async function loadedRows(){
     const rows=entries();if(rows.length)return rows;
@@ -475,8 +481,68 @@
     });
   }
 
+  function findScroller(row){
+    let node=row;
+    for(let depth=0;node&&node.nodeType===1&&depth<18;depth++,node=compParent(node)){
+      if(node===document.body||node===document.documentElement)break;
+      const style=getComputedStyle(node);
+      if(/(auto|scroll|overlay)/.test(style.overflowY)&&node.scrollHeight>node.clientHeight+4)return node;
+    }
+    // Some overlay builds hide overflow on the inner list and scroll a nearby
+    // wrapper (or the bubble itself), so check the known containers as well.
+    const containers=[row.closest?.('.msg-overlay-list-bubble'),document.querySelector('.msg-overlay-list-bubble')];
+    if(location.pathname.startsWith('/messaging/'))containers.push(row.closest?.('.msg-conversations-container__conversations-list,.msg-conversations-container'));
+    for(const container of containers){
+      if(!container)continue;
+      for(const el of [container,...container.querySelectorAll('*')]){
+        if(!el.contains(row))continue;
+        const style=getComputedStyle(el);
+        if(/(auto|scroll|overlay)/.test(style.overflowY)&&el.scrollHeight>el.clientHeight+4)return el;
+      }
+    }
+    if(location.pathname.startsWith('/messaging/')){
+      const doc=document.scrollingElement;
+      if(doc&&doc.scrollHeight>doc.clientHeight+4)return doc;
+    }
+    return null;
+  }
+  async function scrollAndCollect(initial){
+    const map=new Map();
+    const add=list=>{for(const row of list){const id=row.rowKey||row.legacyKey||row.name;if(!map.has(id))map.set(id,{...row,inbox_rank:map.size});}};
+    add(initial);
+    const scroller=findScroller(initial[0].element);
+    if(!scroller)return [...map.values()];
+    const originalTop=scroller.scrollTop,originalBehavior=scroller.style.scrollBehavior;
+    const move=top=>{
+      try{scroller.style.scrollBehavior='auto';scroller.scrollTop=top;scroller.dispatchEvent(new Event('scroll',{bubbles:true}));}catch{}
+    };
+    let stagnant=0,lastHeight=scroller.scrollHeight,lastCount=map.size;
+    try{
+      for(let step=0;step<32;step++){
+        const before=scroller.scrollTop;
+        const maxTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+        const stepSize=Math.max(200,Math.round(scroller.clientHeight*0.8));
+        move(Math.min(maxTop,Math.min(scroller.scrollHeight,before+stepSize)));
+        await pause(750);
+        add(entries());
+        const height=scroller.scrollHeight,count=map.size;
+        const atBottom=scroller.scrollTop>=Math.max(0,height-scroller.clientHeight)-2;
+        if(count===lastCount&&height===lastHeight&&(atBottom||Math.abs(scroller.scrollTop-before)<2))stagnant++;
+        else stagnant=0;
+        lastCount=count;lastHeight=height;
+        if(stagnant>=2)break;
+      }
+    }finally{
+      move(originalTop);
+      scroller.style.scrollBehavior=originalBehavior;
+      await pause(150);
+    }
+    return [...map.values()];
+  }
+
   async function collect(job){
-    const rows=await loadedRows(),found=[],seen=new Set(),unlinked=[];
+    const initial=await loadedRows();
+    const rows=job.scroll&&initial.length?await scrollAndCollect(initial):initial,found=[],seen=new Set(),unlinked=[];
     for(const row of rows){
       const sender=clean(row.preview.match(/^([^:]+):/)?.[1]);
       const confirmed=(job.confirmedNames||[]).filter(c=>namesMatch(c.name,row.name)||namesMatch(c.name,sender));

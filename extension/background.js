@@ -1,8 +1,8 @@
 /* Persisted job controller. Only an acknowledged job may advance the queue. */
-const VERSION='2.13.0';
+const VERSION='2.14.0';
 const BASE='http://127.0.0.1:5001/api/memory';
 const linkedInTab=tab=>{try{const u=new URL(tab?.url||'');return u.protocol==='https:'&&u.hostname==='www.linkedin.com'&&!/^\/(?:login|checkpoint|authwall|signup|uas\/)/.test(u.pathname);}catch{return false;}};
-const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:false,autoCheckMinutes:10,lastAutoCheck:0};
+const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:true,autoCheckMinutes:1,lastAutoCheck:0,scrollScan:false};
 let serial=Promise.resolve();
 function enqueue(fn){const promise=serial.then(fn);serial=promise.catch(()=>{});return promise;}
 let cached;
@@ -91,19 +91,21 @@ async function deliver(job){
       await bounded(chrome.scripting.executeScript({target:{tabId:job.tabId},files:['content.js']}));
     }
     await enqueue(()=>write({status:'Reading loaded conversation previews…'}));
-    const answer=await bounded(chrome.tabs.sendMessage(job.tabId,{type:job.kind==='capture_replies'?'captureReplies':'previewCheck',version:VERSION,job}),job.kind==='capture_replies'?300000:4000);
+    const answer=await bounded(chrome.tabs.sendMessage(job.tabId,{type:job.kind==='capture_replies'?'captureReplies':'previewCheck',version:VERSION,job}),job.kind==='capture_replies'?300000:job.scroll?60000:4000);
     if(answer?.version!==VERSION||!answer.result)throw Error('The inbox reader needs an update. Reload Sidekick in Chrome Extensions and try again.');
     await enqueue(async()=>{await finish(job,answer.result);await sync();});
   }catch(error){await enqueue(()=>failJob(job,error.message));}
 }
-async function startJob(kind,target=null,attempt=0){
+async function startJob(kind,target=null,attempt=0,opts={}){
   let s=await read();if(!s.enabled)return;
   if(!['discover','capture_replies'].includes(kind))throw Error('Automatic conversation opening is disabled.');
   const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/*'})).filter(linkedInTab);
   const current=await chrome.tabs.query({active:true,currentWindow:true});
   const preferred=current.find(t=>t.active&&tabs.some(inbox=>inbox.id===t.id));
   const inboxTabs=tabs.filter(t=>t.url?.startsWith('https://www.linkedin.com/messaging/'));
-  const tab=preferred||(inboxTabs.length===1?inboxTabs[0]:null)||(tabs.length===1?tabs[0]:null);
+  const wanted=opts.tabId?tabs.find(t=>t.id===opts.tabId):null;
+  if(opts.tabId&&!wanted){await write({enabled:false,status:'The LinkedIn tab was closed. Open it again to resume previews.'});return;}
+  const tab=wanted||preferred||(inboxTabs.length===1?inboxTabs[0]:null)||(tabs.length===1?tabs[0]:null);
   if(!tab&&tabs.length>1){await write({enabled:false,status:'More than one LinkedIn tab is open. Select the tab with the messaging box or inbox, then check from Sidekick.'});return;}
   if(!tab){await write({enabled:false,status:'Open your LinkedIn inbox or messaging box, then request a preview check.'});return;}
   const linkedNames=new Map();
@@ -114,7 +116,8 @@ async function startJob(kind,target=null,attempt=0){
       linkedNames.set(key,{name,url:c.url,ambiguous:!!previous?.ambiguous});
     }
   }
-  const job={id:crypto.randomUUID(),runId:s.runId,kind,target,capturedPreviews:Object.fromEntries(Object.values(s.contacts).filter(c=>c.captured_preview&&c.preview_key).map(c=>[c.preview_key,c.captured_preview])),repliedKeys:s.targets.filter(c=>['replied','dnc'].includes(c.status)).flatMap(c=>c.preview_keys||[]),tabId:tab.id,url:tab.url,started:Date.now(),deadline:Date.now()+(kind==='capture_replies'?310000:15000),attempt:0,lastProgress:Date.now(),ownName:s.ownName,knownRows:{...Object.fromEntries(s.targets.flatMap(c=>(c.preview_keys||[]).map(key=>[key,{url:c.url}]))),...s.rowCache},confirmedNames:[...linkedNames.values()].filter(item=>!item.ambiguous).map(({name,url})=>({name,url}))};
+  const scroll=kind==='discover'&&(opts.scroll===undefined?!!s.scrollScan:!!opts.scroll);
+  const job={id:crypto.randomUUID(),runId:s.runId,kind,target,scroll,auto:!!opts.auto,capturedPreviews:Object.fromEntries(Object.values(s.contacts).filter(c=>c.captured_preview&&c.preview_key).map(c=>[c.preview_key,c.captured_preview])),repliedKeys:s.targets.filter(c=>['replied','dnc'].includes(c.status)).flatMap(c=>c.preview_keys||[]),tabId:tab.id,url:tab.url,started:Date.now(),deadline:Date.now()+(kind==='capture_replies'?310000:scroll?65000:15000),attempt:0,lastProgress:Date.now(),ownName:s.ownName,knownRows:{...Object.fromEntries(s.targets.flatMap(c=>(c.preview_keys||[]).map(key=>[key,{url:c.url}]))),...s.rowCache},confirmedNames:[...linkedNames.values()].filter(item=>!item.ambiguous).map(({name,url})=>({name,url}))};
   await write({job,status:'Checking visible inbox previews'});
   launchDelivery(job);
 }
@@ -125,8 +128,12 @@ async function pump(){
 
 async function failJob(job,error,login=false){
   const s=await read();if(s.job?.id!==job.id)return;
-  await event(error,'error');
   await cancelJob(job);
+  if(job.auto&&!login&&/could not recognize this inbox layout/i.test(error)){
+    await write({enabled:false,job:null,queue:[],last_error:'',status:'Waiting for the messaging box on your open LinkedIn tab. Open it at the bottom right to refresh previews.'});
+    return;
+  }
+  await event(error,'error');
   await write({enabled:false,job:null,queue:[],last_error:error,status:'Preview check stopped. Request another check when ready.'});
 }
 async function finish(job,result){
@@ -154,16 +161,24 @@ async function finish(job,result){
 }
 async function tick(){
   const s=await read();
-  if(s.enabled){if(s.job&&(Date.now()>s.job.deadline||(s.job.kind!=='capture_replies'&&Date.now()-(s.job.lastProgress||s.job.started)>45000)))await failJob(s.job,'The previous inbox check was interrupted. Request a new check.');else if(s.job)launchDelivery(s.job);else await pump();}
+  if(s.enabled){if(s.job&&(Date.now()>s.job.deadline||(s.job.kind!=='capture_replies'&&Date.now()-(s.job.lastProgress||s.job.started)>(s.job.scroll?60000:45000))))await failJob(s.job,'The previous inbox check was interrupted. Request a new check.');else if(s.job)launchDelivery(s.job);else await pump();}
   else if(s.autoCheck){
-    // Safe live mode: only re-read the already-loaded inbox previews. It never
-    // opens a conversation, scrolls, clicks, or activates a tab.
-    const interval=Math.max(5,Number(s.autoCheckMinutes)||10)*60000;
+    // Safe live mode: only re-read an already-open LinkedIn tab's loaded
+    // previews (including /feed/foryou). It never opens a tab or conversation,
+    // activates a tab, or scrolls unless the user enabled list scrolling.
+    const interval=Math.max(1,Number(s.autoCheckMinutes)||1)*60000;
     if(Date.now()-(s.lastAutoCheck||0)>=interval){
       const tabs=(await chrome.tabs.query({url:'https://www.linkedin.com/*'})).filter(t=>t.status==='complete'&&linkedInTab(t));
-      if(tabs.length===1){
-        await write({lastAutoCheck:Date.now(),enabled:true,runId:crypto.randomUUID(),status:'Automatic preview check'});
-        await startJob('discover');
+      if(tabs.length){
+        const active=await chrome.tabs.query({active:true,currentWindow:true});
+        const current=active.find(t=>t.active&&tabs.some(other=>other.id===t.id));
+        const inbox=tabs.find(t=>t.url?.startsWith('https://www.linkedin.com/messaging/'));
+        const feed=tabs.find(t=>/^https:\/\/www\.linkedin\.com\/feed(?:\/|$)/.test(t.url||''));
+        const target=current||(tabs.length===1?tabs[0]:inbox||feed||null);
+        if(target){
+          await write({lastAutoCheck:Date.now(),enabled:true,runId:crypto.randomUUID(),status:'Automatic preview check'});
+          await startJob('discover',null,0,{scroll:!!s.scrollScan,tabId:target.id,auto:true});
+        }
       }
     }
   }
@@ -178,17 +193,17 @@ chrome.runtime.onInstalled.addListener(()=>enqueue(async()=>{
   await write({fingerprints:Object.fromEntries(Object.entries(state.fingerprints).filter(([,v])=>/^[a-f0-9]{64}$/.test(v)))});
   await write({job:null,nextScan:0,runId:crypto.randomUUID(),...(!legacy.discoveryTab&&legacy.tabId?{discoveryTab:legacy.tabId}:{})});
   await cancelJob(state.job);
-  await write({enabled:false,job:null,queue:[],discoveryTab:null,readerTab:null,last_error:'',status:'Ready. Request an inbox preview check when needed.'});
+  await write({enabled:false,job:null,queue:[],discoveryTab:null,readerTab:null,last_error:'',autoCheck:true,autoCheckMinutes:1,lastAutoCheck:0,status:'Ready. Watching your open LinkedIn tab for previews.'});
   await sync();
 }));
-chrome.runtime.onStartup.addListener(()=>enqueue(async()=>{alarm();await write({enabled:false,job:null,queue:[],status:'Ready. Request a preview check.'});await sync();}));
+chrome.runtime.onStartup.addListener(()=>enqueue(async()=>{alarm();await write({enabled:false,job:null,queue:[],status:'Ready. Watching your open LinkedIn tab for previews.'});await sync();}));
 chrome.alarms.onAlarm.addListener(()=>enqueue(tick));
 chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.status==='complete')enqueue(async()=>{const s=await read();if(s.job?.tabId===tabId)launchDelivery(s.job);});});
 chrome.tabs.onRemoved.addListener(tabId=>enqueue(async()=>{const s=await read();if(s.job?.tabId===tabId){await write({enabled:false,job:null,status:'Inbox closed. Check stopped.'});}}));
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   // Opening the popup must not wait behind a capture or network request.
   if(!sender.tab&&message.type==='popupState'){
-    read().then(s=>reply({version:VERSION,token:s.token,ownName:s.ownName,status:s.status,last_error:s.last_error,syncStatus:s.syncStatus,syncError:s.syncError,lastSync:s.lastSync,autoCheck:!!s.autoCheck,autoCheckMinutes:s.autoCheckMinutes||10,lastAutoCheck:s.lastAutoCheck||0,enabled:s.enabled,job:s.job,capturedCount:Object.values(s.contacts).filter(c=>c.messages?.length).length,contacts:Object.fromEntries(Object.entries(s.contacts).map(([url,c])=>[url,{url,name:c.name}])),previewCount:Object.keys(s.previews).filter(k=>k.startsWith('unlinked:')).length,events:s.events.slice(0,10),lastCheck:s.lastCheck?{...s.lastCheck,unlinked:(s.lastCheck.unlinked||[]).slice(0,50)}:null,pendingCount:s.outbox.length,outbox:[],queue:s.queue,failures:s.failures})).catch(e=>reply({error:e.message}));return true;
+    read().then(s=>reply({version:VERSION,token:s.token,ownName:s.ownName,status:s.status,last_error:s.last_error,syncStatus:s.syncStatus,syncError:s.syncError,lastSync:s.lastSync,autoCheck:!!s.autoCheck,autoCheckMinutes:s.autoCheckMinutes||1,scrollScan:!!s.scrollScan,lastAutoCheck:s.lastAutoCheck||0,enabled:s.enabled,job:s.job,capturedCount:Object.values(s.contacts).filter(c=>c.messages?.length).length,contacts:Object.fromEntries(Object.entries(s.contacts).map(([url,c])=>[url,{url,name:c.name}])),previewCount:Object.keys(s.previews).filter(k=>k.startsWith('unlinked:')).length,events:s.events.slice(0,10),lastCheck:s.lastCheck?{...s.lastCheck,unlinked:(s.lastCheck.unlinked||[]).slice(0,50)}:null,pendingCount:s.outbox.length,outbox:[],queue:s.queue,failures:s.failures})).catch(e=>reply({error:e.message}));return true;
   }
   enqueue(async()=>{
     const s=await read();
@@ -196,14 +211,19 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       if(!s.enabled||s.job?.tabId!==sender.tab.id)return {ok:false};
       return {ok:false};
     }
-    if(['resume','sheet','rescan','capture_replies'].includes(message.type)){if(message.type==='sheet'){await write({nextSync:0});await sync();}await control(message.type);await sync();}
+    if(['resume','sheet','rescan','capture_replies'].includes(message.type)){
+      if(message.type==='sheet'){await write({nextSync:0});await sync();}
+      if(message.type==='rescan'&&message.scroll!==undefined)await write({scrollScan:!!message.scroll,nextSync:0});
+      await control(message.type);await sync();
+    }
     else if(message.type==='configure'){
       await cancelJob(s.job);
       await write({enabled:false,job:null,queue:[],last_error:'',status:'Settings saved. Ready for a preview check.',runId:crypto.randomUUID(),nextScan:0,nextSync:0,...(message.type==='configure'?{token:message.token,ownName:message.ownName}:{queue:[],failures:{},forceScan:true})});await pump();await sync();
     }else if(message.type==='pause'){await cancelJob(s.job);await write({enabled:false,job:null,status:'Paused',runId:crypto.randomUUID()});await sync();}
     else if(message.type==='openScan'){const tab=await getTab(s.job?.tabId||s.readerTab||s.discoveryTab);if(tab)await chrome.tabs.update(tab.id,{active:true});}
     else if(message.type==='syncNow'){await write({nextSync:0});await sync();}
-    else if(message.type==='autoCheck'){const minutes=Math.max(5,Number(message.minutes)||10);await write({autoCheck:!!message.enabled,autoCheckMinutes:minutes,lastAutoCheck:message.enabled?0:(await read()).lastAutoCheck||0,nextSync:0});await sync();}
+    else if(message.type==='autoCheck'){const minutes=Math.max(1,Number(message.minutes)||1);await write({autoCheck:!!message.enabled,autoCheckMinutes:minutes,lastAutoCheck:message.enabled?0:(await read()).lastAutoCheck||0,nextSync:0});await sync();}
+    else if(message.type==='scrollScan'){await write({scrollScan:!!message.enabled,nextSync:0});await sync();}
     else if(message.type==='rename'){if(!message.name?.trim())throw Error('Enter a contact name before saving.');const c=s.contacts[message.url];if(c){c.name=message.name;c.manual_name=true;s.outbox.push({...c,id:crypto.randomUUID()});await write({contacts:s.contacts,outbox:s.outbox,nextSync:0});await sync();}}
     return {ok:true};
   }).then(reply,error=>reply({error:error.message}));return true;
