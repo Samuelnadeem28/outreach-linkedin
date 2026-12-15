@@ -1,5 +1,5 @@
 /* Persisted job controller. Only an acknowledged job may advance the queue. */
-const VERSION='2.11.0';
+const VERSION='2.12.0';
 const BASE='http://127.0.0.1:5001/api/memory';
 const DEFAULTS={enabled:false,token:'',ownName:'',contacts:{},checked:{},previews:{},fingerprints:{},outbox:[],queue:[],failures:{},events:[],discoveryTab:null,readerTab:null,job:null,nextScan:0,nextSync:0,status:'Paused',last_error:'',syncStatus:'Not connected',runId:'',forceScan:false,commandAcks:[],rowCache:{},syncError:'',discoveredRows:0,targets:[],readerUses:0,generation:0,sheetMode:false,batchDone:0,batchTotal:0,lastCheck:null,lastSync:0,targetsAt:0,syncFailures:0,autoCheck:false,autoCheckMinutes:10,lastAutoCheck:0};
 let serial=Promise.resolve();

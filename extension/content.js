@@ -1,6 +1,6 @@
 /* Preview reader: no conversation clicks, scrolling, or navigation. */
 (() => {
-  const VERSION='2.11.0';
+  const VERSION='2.12.0';
   if(window.__sidekickPreview?.version===VERSION)return;
   if(window.__sidekickPreview?.listener)chrome.runtime.onMessage.removeListener(window.__sidekickPreview.listener);
   const clean=value=>(value||'').replace(/\s+/g,' ').trim();
@@ -15,8 +15,13 @@
     return xs.length===1?ys.includes(x):ys.length===1?xs.includes(y):false;
   }
   const shown=el=>!!el?.getClientRects().length;
+  const compParent=node=>node?.parentElement||(node?.getRootNode?.().host||null);
   const key=url=>{if(!url?.trim())return '';try{const u=new URL(url,location.origin);return u.origin==='https://www.linkedin.com'?u.pathname.match(/^\/messaging\/thread\/([^/]+)/)?.[1]||'':'';}catch{return '';}};
   const generic=text=>!text||/messaging overlay|press enter|list of conversations|^messaging$|^new message$/i.test(text);
+  const cleanName=text=>clean(text)
+    .replace(/\s+Status is\s+.*$/i,'')
+    .replace(/[’']s (?:profile picture|profile photo|photo|avatar)$/i,'')
+    .replace(/\s+(?:profile picture|profile photo|photo|avatar)$/i,'');
   function messageDate(dayLabel,clock,reference){
     const label=clean(dayLabel).replace(/,/g,'').toLowerCase();
     const anchor=new Date(reference), day=new Date(anchor.getFullYear(),anchor.getMonth(),anchor.getDate());
@@ -60,10 +65,7 @@
     const preferred=row.querySelector('.msg-overlay-list-bubble__convo-card-container--v2 h3 .truncate,.msg-overlay-list-bubble__convo-card h3 .truncate,.msg-conversation-listitem__participant-names,.msg-conversation-card__participant-names,.msg-conversation-listitem__participant-name,[data-test-conversation-participant-name],h3 .truncate');
     const title=preferred||row.querySelector(titleSelector);
     const avatarImage=row.querySelector('img[alt]');
-    return clean(title?.textContent||avatarImage?.getAttribute('alt')||'')
-      .replace(/\s+Status is\s+.*$/i,'')
-      .replace(/[’']s (?:profile picture|profile photo|photo|avatar)$/i,'')
-      .replace(/\s+(?:profile picture|profile photo|photo|avatar)$/i,'');
+    return cleanName(title?.textContent||avatarImage?.getAttribute('alt')||'');
   }
   function previewDirection(preview,name){
     const text=clean(preview);
@@ -76,29 +78,278 @@
     const parts=person.split(' ');
     return person===from||parts.includes(from)||person.startsWith(from+' ')||from.startsWith(person+' ')?'inbound':'unknown';
   }
+
+  // Class-name-agnostic fallback for LinkedIn's newer messaging markup (and
+  // shadow-DOM builds). It reads only already-loaded, visible text.
+  const MONTHS='jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+  const WEEKDAYS='mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?';
+  const timePattern=new RegExp('^(?:just now|now|today|yesterday|\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?m\\.?)?|\\d{1,2}\\s*(?:m|min|mins|h|hr|hrs|d|day|days|w|wk|wks|mo|mos|y|yr|yrs)|(?:'+WEEKDAYS+')|(?:'+MONTHS+')\\s+\\d{1,2}(?:,?\\s*\\d{4})?|\\d{1,2}\\s+(?:'+MONTHS+')(?:\\s+\\d{4})?|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|\\d{4}-\\d{2}-\\d{2})$','i');
+  const previewPattern=/^(?:you(?::|\s+(?:sent|shared|reacted|replied|attached)\b)|[^:\n]{1,60}:\s|[^\n]{1,60}\s+(?:sent|shared|reacted|replied|attached)\b)/i;
+  function styleVisible(el){
+    for(let node=el;node&&node.nodeType===1;node=compParent(node)){
+      if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
+      const style=getComputedStyle(node);
+      if(style.display==='none'||style.visibility==='hidden'||style.opacity==='0')return false;
+    }
+    return true;
+  }
+  function rendered(el){
+    if(!shown(el))return false;
+    for(let node=el;node&&node.nodeType===1;node=compParent(node)){
+      if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
+      const style=getComputedStyle(node);if(style.display==='none'||style.visibility==='hidden')return false;
+    }
+    return true;
+  }
+  function eachTextNode(root,fn){
+    const visit=scope=>{
+      for(let child=scope.firstChild;child;child=child.nextSibling){
+        if(child.nodeType===3){fn(child);}
+        else if(child.nodeType===1){
+          const tag=child.tagName;
+          if(tag==='SCRIPT'||tag==='STYLE'||tag==='NOSCRIPT'||tag==='TEMPLATE'||tag==='SVG'||tag==='TEXTAREA'||tag==='INPUT')continue;
+          if(child.shadowRoot)visit(child.shadowRoot);
+          visit(child);
+        }
+      }
+    };
+    visit(root);
+  }
+  function fragmentsIn(root){
+    const out=[];
+    eachTextNode(root,node=>{
+      const text=clean(node.nodeValue);if(!text)return;
+      const el=node.parentElement;if(!el||!styleVisible(el))return;
+      const range=document.createRange();range.selectNodeContents(node);
+      const rects=[...range.getClientRects()].filter(r=>r.width>=2&&r.height>=2);
+      if(!rects.length)return;
+      const rect=rects[0];
+      out.push({el,text,rect,top:rect.top,left:rect.left,bottom:rect.bottom,right:rect.right});
+    });
+    return out;
+  }
+  function inAvatar(el,row){
+    let node=el;
+    for(let depth=0;depth<5&&node&&node!==row;depth++,node=compParent(node)){
+      if(node.nodeType!==1)continue;
+      const cls=String(node.getAttribute('class')||'');
+      const rect=node.getBoundingClientRect();
+      if(/avatar|profile-photo|presence-indicator/i.test(cls)&&rect.width<=120&&rect.height<=120)return true;
+      if(rect.width>=20&&rect.width<=96&&rect.height>=20&&rect.height<=96&&Math.abs(rect.width-rect.height)<=Math.max(8,Math.min(rect.width,rect.height)*0.3)){
+        const radius=parseFloat(getComputedStyle(node).borderTopLeftRadius)||0;
+        if(radius>=Math.min(rect.width,rect.height)*0.3)return true;
+      }
+    }
+    return false;
+  }
+  function insideNoise(f,row){
+    if(/^(?:unread|new|new notification|mark as read|\d+\s+new notifications?)$/i.test(f.text))return true;
+    for(let node=f.el;node&&node!==row;node=compParent(node)){
+      if(node.nodeType!==1)continue;
+      const cls=String(node.getAttribute('class')||''),aria=String(node.getAttribute('aria-label')||'');
+      if(/unread|new notification/i.test(aria)){
+        const rect=node.getBoundingClientRect();
+        if(rect.width<=110&&rect.height<=32)return true;
+      }
+      if(/badge|notification/i.test(cls)){
+        const rect=node.getBoundingClientRect();
+        if(rect.width<=110&&rect.height<=32)return true;
+      }
+      // A preview row can carry an "--unread" modifier on its snippet wrapper;
+      // only treat it as a badge when its text is actually a count/status.
+      if(/unread/i.test(cls)&&/^\d{1,3}$/.test(f.text)){
+        const rect=node.getBoundingClientRect();
+        if(rect.width<=110&&rect.height<=32)return true;
+      }
+    }
+    return false;
+  }
+  function groupLines(frags){
+    const lines=[];
+    for(const f of [...frags].sort((a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left)){
+      const line=lines.find(l=>{
+        const overlap=Math.min(l.bottom,f.rect.bottom)-Math.max(l.top,f.rect.top);
+        return overlap>=Math.max(2,Math.min(l.height,f.rect.height)*0.45);
+      });
+      if(line){
+        line.frags.push(f);
+        line.top=Math.min(line.top,f.rect.top);line.bottom=Math.max(line.bottom,f.rect.bottom);
+        line.height=line.bottom-line.top;line.cy=(line.top+line.bottom)/2;
+      }else{
+        lines.push({frags:[f],top:f.rect.top,bottom:f.rect.bottom,height:f.rect.height,cy:(f.rect.top+f.rect.bottom)/2});
+      }
+    }
+    for(const line of lines){
+      line.frags.sort((a,b)=>a.rect.left-b.rect.left);
+      line.text=clean(line.frags.map(f=>f.text).join(' '));
+    }
+    return lines.sort((a,b)=>a.top-b.top||a.frags[0].rect.left-b.frags[0].rect.left);
+  }
+  function timeInfo(f){
+    const timeEl=f.el.closest('time');
+    const datetime=timeEl?.getAttribute('datetime')||f.el.closest('[datetime]')?.getAttribute('datetime')||'';
+    if(timeEl)return {text:clean(timeEl.textContent)||f.text,datetime};
+    if(f.text.length<=30&&timePattern.test(f.text))return {text:f.text,datetime};
+    return null;
+  }
+  function analyzeRow(el){
+    if(!styleVisible(el))return null;
+    const box=el.getBoundingClientRect();
+    if(box.width<140||box.width>620||box.height<34||box.height>190)return null;
+    const all=fragmentsIn(el);
+    if(!all.length||all.length>40)return null;
+    const filtered=[];
+    for(const f of all){
+      if(inAvatar(f.el,el)||insideNoise(f,el))continue;
+      filtered.push(f);
+    }
+    if(!filtered.length)return null;
+    const lines=groupLines(filtered);
+    const images=[...el.querySelectorAll('img')].filter(img=>{
+      if(!rendered(img))return false;
+      const rect=img.getBoundingClientRect();
+      return rect.width>=18&&rect.height>=18&&rect.width<=110&&rect.height<=110;
+    });
+    if(images.length>2)return null;
+    let timeLabel='',datetime='',timeCount=0;
+    const content=[];
+    for(const line of lines){
+      const kept=[];
+      const previewLine=previewPattern.test(line.text);
+      for(const f of line.frags){
+        const info=timeInfo(f);
+        const rightSide=f.rect.right>=box.left+box.width*0.65;
+        const isTime=!!info&&(!!f.el.closest('time')||(!previewLine&&(line.frags.length===1||rightSide||(line.text.length<=30&&timePattern.test(line.text)))));
+        if(isTime){
+          timeCount++;
+          if(timeCount>1)return null;
+          if(!timeLabel)timeLabel=info.text;
+          if(!datetime&&info.datetime)datetime=info.datetime;
+        }else{
+          kept.push(f);
+        }
+      }
+      if(kept.length){
+        kept.sort((a,b)=>a.rect.left-b.rect.left);
+        content.push({text:clean(kept.map(f=>f.text).join(' ')),frags:kept});
+      }
+    }
+    if(!content.length)return null;
+    const heading=[...el.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].find(h=>rendered(h)&&cleanName(h.textContent));
+    let name=heading?cleanName(heading.textContent):'';
+    const texts=content.map(line=>line.text).filter(Boolean);
+    if(!texts.length)return null;
+    if(name){
+      const target=normalize(name);
+      const index=texts.findIndex(text=>normalize(text)===target||normalize(text).startsWith(target+' '));
+      if(index>=0)texts.splice(index,1);
+    }else{
+      name=cleanName(texts.shift()||'');
+    }
+    if(!name||name.length>90||generic(name)||/^\d+$/.test(name))return null;
+    if(texts.filter(text=>previewPattern.test(text)).length>1)return null;
+    const preview=clean(texts.join(' '));
+    if(!preview||preview.length>600||!previewPattern.test(preview))return null;
+    const previewEl=content.find(line=>previewPattern.test(line.text))?.frags[0]?.el||el;
+    return {name,preview,timeLabel,datetime,previewEl,avatarImage:images[0]||null};
+  }
+  function findThreadAnchor(row){
+    const candidates=[row,...row.querySelectorAll('a[href],[data-href],[data-url]')];
+    return candidates.find(el=>key(el.getAttribute?.('href')||el.getAttribute?.('data-href')||el.getAttribute?.('data-url')||el.href||''))||null;
+  }
+  function genericEntries(){
+    const seeds=new Set();
+    let scanned=0;
+    eachTextNode(document,node=>{
+      if(scanned>=12000)return;
+      const text=clean(node.nodeValue);
+      if(!text||text.length>400)return;
+      scanned++;
+      const isTime=text.length<=30&&timePattern.test(text);
+      if(!isTime&&!previewPattern.test(text))return;
+      const el=node.parentElement;
+      if(!el||!styleVisible(el))return;
+      if(el.closest('.msg-s-message-list-content,.msg-s-message-list__event-list,.msg-s-message-list'))return;
+      seeds.add(el);
+      if(seeds.size>=900)return;
+    });
+    if(!seeds.size)return [];
+    const analysis=new Map(),rowMap=new Map();
+    for(const seed of seeds){
+      let best=null,bestParsed=null,node=seed;
+      for(let depth=0;node&&node.nodeType===1&&node!==document.documentElement&&depth<9;depth++,node=compParent(node)){
+        const rect=node.getBoundingClientRect();
+        if(rect.width>620||rect.height>190)break;
+        if(rect.width<140||rect.height<34)continue;
+        if(!analysis.has(node))analysis.set(node,analyzeRow(node));
+        const parsed=analysis.get(node);
+        if(parsed){
+          // Do not swallow wrappers that add headers or neighbouring rows.
+          if(bestParsed&&(normalize(parsed.name)!==normalize(bestParsed.name)||parsed.preview!==bestParsed.preview))break;
+          best=node;bestParsed=parsed;
+        }
+      }
+      if(best&&!rowMap.has(best))rowMap.set(best,bestParsed);
+    }
+    const rows=[];
+    for(const [el,parsed] of rowMap){
+      if(rows.some(item=>item.el===el||item.el.contains(el)))continue;
+      for(let i=rows.length-1;i>=0;i--)if(el.contains(rows[i].el))rows.splice(i,1);
+      rows.push({el,...parsed});
+    }
+    rows.sort((a,b)=>{
+      const ra=a.el.getBoundingClientRect(),rb=b.el.getBoundingClientRect();
+      return ra.top-rb.top||ra.left-rb.left;
+    });
+    const found=[];
+    for(const item of rows){
+      const row=item.el;
+      const {unread,unreadCount}=unreadState(row,item.previewEl||row);
+      const dateLabel=clean(item.timeLabel||'');
+      const resolved=item.datetime&&/^\d{4}-\d{2}-\d{2}/.test(item.datetime)?{date:item.datetime}:messageDate(/^(\d{1,2}):/.test(dateLabel)?'today':dateLabel,/^(\d{1,2}):/.test(dateLabel)?dateLabel:'',Date.now());
+      const anchor=findThreadAnchor(row);
+      const id=key(anchor?.getAttribute?.('href')||anchor?.getAttribute?.('data-href')||anchor?.getAttribute?.('data-url')||anchor?.href||'');
+      let avatar='';try{avatar=new URL(item.avatarImage?.src||'').pathname;}catch{}
+      const keyEl=row.matches?.('[data-conversation-urn],[data-entity-urn],[data-thread-id]')?row:row.querySelector?.('[data-conversation-urn],[data-entity-urn],[data-thread-id]');
+      const rowKey=keyEl?.getAttribute('data-conversation-urn')||keyEl?.getAttribute('data-entity-urn')||keyEl?.getAttribute('data-thread-id')||[item.name,avatar].join('|');
+      const legacyKey=[item.name,avatar,item.preview].join('|');
+      const profile=row.querySelector?.('a[href*="/in/"]')?.href||'';
+      found.push({inbox_rank:found.length,element:row,url:id?'https://www.linkedin.com/messaging/thread/'+id+'/':'',name:item.name,preview:item.preview,rowKey,legacyKey,profile,unread,unreadCount,direction:previewDirection(item.preview,item.name),date:resolved?.date||'',dateLabel});
+    }
+    return found;
+  }
+
   function layoutDiagnostics(){
     const count=selector=>document.querySelectorAll(selector).length;
     const visible=selector=>[...document.querySelectorAll(selector)].filter(rendered).length;
+    let shadowRoots=0;
+    const scanRoots=root=>{for(const el of root.querySelectorAll('*'))if(el.shadowRoot){shadowRoots++;scanRoots(el.shadowRoot);}};
+    try{scanRoots(document);}catch{}
+    let timeLabels=0,previewLines=0,textNodes=0;
+    eachTextNode(document,node=>{
+      if(textNodes>=12000)return;
+      const text=clean(node.nodeValue);if(!text||text.length>400)return;textNodes++;
+      const el=node.parentElement;
+      if(!el||!styleVisible(el))return;
+      if(text.length<=30&&timePattern.test(text))timeLabels++;
+      else if(previewPattern.test(text))previewLines++;
+    });
     return {
       path:location.pathname,
       overlayBubbles:count('.msg-overlay-list-bubble'),
       overlayRows:count('.msg-overlay-list-bubble__convo-item--v2,.msg-overlay-list-bubble__convo-card-container--v2'),
       overlaySnippets:visible('.msg-overlay-list-bubble__message-snippet--v2,[class*="message-snippet"]'),
       conversationCards:count('.msg-conversation-card,.msg-conversation-listitem'),
-      threadLinks:count('a[href*="/messaging/thread/"]')
+      threadLinks:count('a[href*="/messaging/thread/"]'),
+      shadowRoots,
+      frames:window.frames.length,
+      timeLabels,
+      previewLines
     };
   }
-  function rendered(el){
-    if(!shown(el))return false;
-    for(let node=el;node&&node!==document.documentElement;node=node.parentElement){
-      if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
-      const style=getComputedStyle(node);if(style.display==='none'||style.visibility==='hidden')return false;
-    }
-    return true;
-  }
   function unreadState(row,snippet){
-    const marked=!!snippet?.matches('[class*="--unread"],[data-unread="true"]')||row.matches('[class*="--unread"],[data-unread="true"]');
-    const badges=[...row.querySelectorAll('.notification-badge--show,.notification-badge__count,[data-test-notification-a11y],[aria-label]')];
+    const marked=!!snippet?.matches?.('[class*="--unread"],[class*="unread" i],[data-unread="true"]')||row.matches?.('[class*="--unread"],[class*="unread" i],[data-unread="true"]')||[...(row.querySelectorAll?.('[class*="unread" i],[data-unread="true"]')||[])].some(rendered);
+    const badges=[...row.querySelectorAll('.notification-badge--show,.notification-badge__count,[data-test-notification-a11y],[data-testid*="unread" i],[class*="unread-badge" i],[class*="unread-count" i],[class*="notification" i],[class*="badge" i],[aria-label]')];
     let count=0,accessible=false;
     for(const badge of badges){
       if(!shown(badge)||badge.hidden)continue;
@@ -109,7 +360,7 @@
     }
     return {unread:marked||accessible||count>0,unreadCount:count||(marked||accessible?1:0)};
   }
-  function entries(){
+  function primaryEntries(){
     const found=[],elements=new Set();
     // Search the rendered document, not the first inbox container: LinkedIn can
     // keep a hidden inbox/overlay mounted before the active list in DOM order.
@@ -147,6 +398,10 @@
       found.push({inbox_rank:found.length,element:row,url:id?'https://www.linkedin.com/messaging/thread/'+id+'/':'',name,preview,rowKey,legacyKey,profile,unread,unreadCount,direction,date:resolved?.date||'',dateLabel});
     }
     return found;
+  }
+  function entries(){
+    const found=primaryEntries();
+    return found.length?found:genericEntries();
   }
   async function loadedRows(){
     const rows=entries();if(rows.length)return rows;
@@ -208,7 +463,9 @@
         if(matches.length!==1)throw Error('The inbox row is missing or ambiguous');
         const row=matches[0];
         if(row.direction!=='inbound'&&row.rowKey!==job.target&&!(job.repliedKeys||[]).includes(row.rowKey))throw Error('Latest preview is no longer an incoming reply; review manually');
-        const trigger=row.element.querySelector('.msg-overlay-list-bubble__convo-item--v2,.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"],[role="button"]')||row.element;
+        const trigger=row.element.matches('a,button,[role="button"],[role="link"],[tabindex]')
+          ?row.element
+          :(row.element.querySelector('.msg-overlay-list-bubble__convo-item--v2,.msg-conversation-listitem__link,.msg-conversations-container__convo-item-link,a[href*="/messaging/thread/"],[role="link"],button,[role="button"],[tabindex]')||row.element);
         trigger.click();
         let panel=null;
         for(let i=0;i<30;i++){await pause(200);panel=threadPanel(row.name);if(panel&&key(location.href)&&panel.querySelector('.msg-s-event-listitem__body'))break;panel=null;}
