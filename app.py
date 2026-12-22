@@ -1734,18 +1734,30 @@ def _start_batch():
                                 return 'skipped'
 
                             # Send: try recipient-scoped Send button, then XPaths, then Enter
-                            send_btn = None
+                            # This LinkedIn compose UI sends with Enter ("Press Enter
+                            # to Send"). Its only button is the "Open send options"
+                            # toggle, so never click that — it just opens a hovercard.
+                            enter_to_send = False
                             try:
-                                sb = sending_reader.find_send_button(driver, header_name or name, allow_single=provisional)
-                                if sb and sb.is_displayed() and sb.is_enabled():
-                                    send_btn = sb
+                                enter_to_send = bool(driver.execute_script(
+                                    "return [...document.querySelectorAll('.msg-form__hint-text')]"
+                                    ".some(e=>/press enter to send/i.test(e.innerText||e.textContent||''));"
+                                ))
                             except Exception:
                                 pass
-                            if not send_btn:
+                            send_btn = None
+                            if not enter_to_send:
+                                try:
+                                    sb = sending_reader.find_send_button(driver, header_name or name, allow_single=provisional)
+                                    if sb and sb.is_displayed() and sb.is_enabled():
+                                        send_btn = sb
+                                except Exception:
+                                    pass
+                            if not send_btn and not enter_to_send:
                                 for xp in [
                                     '//button[contains(@class, "msg-form__send-button")]',
-                                    '//button[@type="submit" and (normalize-space(.)="Send" or contains(@aria-label, "Send"))]',
-                                    '//button[normalize-space(text())="Send"]',
+                                    '//button[@type="submit" and (normalize-space(.)="Send" or normalize-space(@aria-label)="Send")]',
+                                    '//button[normalize-space(text())="Send" and not(contains(@class,"msg-form__send-toggle"))]',
                                 ]:
                                     try:
                                         b = driver.find_element(By.XPATH, xp)
@@ -1759,9 +1771,19 @@ def _start_batch():
                                     send_btn.click()
                                 except Exception:
                                     driver.execute_script("arguments[0].click();", send_btn)
+                                log_queue.put(f"[INFO] Send button clicked for {name} (attempt {attempt+1}), verifying...")
                             else:
+                                # Focus the editor first so Enter lands in the composer.
+                                try:
+                                    box.click()
+                                except Exception:
+                                    try:
+                                        driver.execute_script("arguments[0].focus();", box)
+                                    except Exception:
+                                        pass
+                                time.sleep(0.2)
                                 box.send_keys(Keys.ENTER)
-                            log_queue.put(f"[INFO] Send triggered for {name} (attempt {attempt+1}), verifying...")
+                                log_queue.put(f"[INFO] Pressed Enter to send to {name} (attempt {attempt+1}), verifying...")
 
                             confirmed = False
                             # Give LinkedIn time to render the sent bubble. Poll the

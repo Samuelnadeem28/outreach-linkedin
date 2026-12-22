@@ -112,7 +112,15 @@ const {panel,editor}=panels[0];
 if(editor.getAttribute('aria-disabled')==='true'||queryAllDeep('[aria-busy="true"],.artdeco-loader,.msg-s-message-list__loading-indicator',panel).some(visible))return {ready:false,reason:'Conversation is still loading',messages:[]};
 if(arguments[1]==='editor')return editor;
 if(arguments[1]==='editor_text')return editor.innerText||editor.textContent||'';
-if(arguments[1]==='send_button')return queryAllDeep('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"],button',panel).find(b=>visible(b)&&!b.disabled&&(b.matches('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"]')||clean(b.innerText)==='send'||clean(b.getAttribute('aria-label'))==='send'||clean(b.getAttribute('aria-label')).startsWith('send ')||clean(b.innerText).includes('send')))||null;
+if(arguments[1]==='send_button'){
+ const isSendToggle=b=>b.matches('.msg-form__send-toggle,[data-test-msg-ui-send-mode-toggle-presenter__button]')||/send option/i.test(((b.getAttribute('aria-label')||'')+' '+(b.innerText||b.textContent||'')));
+ const isRealSend=b=>{
+  if(!visible(b)||b.disabled||isSendToggle(b))return false;
+  if(b.matches('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"]'))return true;
+  return clean(b.innerText||b.textContent||'')==='send'||clean(b.getAttribute('aria-label')||'')==='send';
+ };
+ return queryAllDeep('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"],button',panel).find(isRealSend)||null;
+}
 
 const isSduiMetaText=t=>{
  const s=(t||'').replace(/\s+/g,' ').trim();

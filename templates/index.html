@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Outreach â€” Console</title>
+<title>Outreach Console</title>
 <style>
   :root{
     --bg:#0c0d11; --panel:#08090c; --card:#14161d; --card2:#191c25; --soft:#1c1f29;
@@ -244,13 +244,13 @@
         {% for p in profile_list %}
         <button type="button" class="acct-item{{ ' on' if p.id == current_profile }}" data-pick="{{ p.id }}" style="--accent:{{ p.color }}">
           <span class="acct-avatar sm">{{ p.initials }}</span>
-          <span class="acct-item-copy"><strong>{{ p.name }}</strong><small>{{ p.contacts }} conversation{{ '' if p.contacts == 1 else 's' }} Â· {{ p.due }} due</small></span>
+          <span class="acct-item-copy"><strong>{{ p.name }}</strong><small>{{ p.contacts }} conversation{{ '' if p.contacts == 1 else 's' }} · {{ p.due }} due</small></span>
           <span class="acct-check" data-ico="check"></span>
         </button>
         {% endfor %}
         <button type="button" class="acct-item acct-bin" id="openArchives">
           <span class="acct-bin-icon" data-ico="trash"></span>
-          <span class="acct-item-copy"><strong>Archived data</strong><small>Recycle bin Â· restore a workspace</small></span>
+          <span class="acct-item-copy"><strong>Archived data</strong><small>Recycle bin · restore a workspace</small></span>
         </button>
       </div>
     </div>
@@ -259,9 +259,9 @@
       <button type="button" class="nav-item" data-view="messages" data-title="Messages"><span data-ico="message"></span> Messages <span class="tag" id="navMsg">3</span></button>
       <button type="button" class="nav-item" data-view="library" data-title="Message Library"><span data-ico="book"></span> Library</button>
       <button type="button" class="nav-item" data-view="controls" data-title="AI, Timing &amp; Safety"><span data-ico="sliders"></span> Controls</button>
-      <button type="button" class="nav-item" data-view="leads" data-title="Leads Â· Detailed Status"><span data-ico="users"></span> Leads <span class="tag" id="navLeads">0</span></button>
+      <button type="button" class="nav-item" data-view="leads" data-title="Leads · Detailed Status"><span data-ico="users"></span> Leads <span class="tag" id="navLeads">0</span></button>
       <button type="button" class="nav-item" data-view="scraper" data-title="Conversation Scraper"><span data-ico="radar"></span> Scraper <span class="tag" id="navScrape">0</span></button>
-      <button type="button" class="nav-item" data-view="dashboard" data-title="Today Â· What needs me"><span data-ico="radar"></span> Today</button>
+      <button type="button" class="nav-item" data-view="dashboard" data-title="Today · What needs me"><span data-ico="radar"></span> Today</button>
       <button type="button" class="nav-item" data-view="followups" data-title="Follow-ups"><span data-ico="message"></span> Follow-ups <span class="tag" id="navFollowups">0</span></button>
     </nav>
     <div class="side-foot">
@@ -281,7 +281,7 @@
   <main class="main">
     <div class="head">
       <div><h2 class="ttl" id="viewTitle">Outreach</h2><div class="st"><span id="viewSubtitle">Choose your recipients and prepare a run.</span> <span class="saved" id="savedTag" style="display:inline-flex;margin-left:8px;"><span data-ico="check"></span> saved</span></div></div>
-      <button type="button" id="activityToggle" class="sk-button" aria-expanded="false" aria-controls="runActivity">Run activity</button><div class="date"><div style="text-align:center;"><div class="d" id="dnum">â€“</div><div class="m" id="dmon">Today</div></div></div>
+      <button type="button" id="activityToggle" class="sk-button" aria-expanded="false" aria-controls="runActivity">Run activity</button><div class="date"><div style="text-align:center;"><div class="d" id="dnum">–</div><div class="m" id="dmon">Today</div></div></div>
     </div>
 
     <section class="view on" id="view-setup">
@@ -291,7 +291,7 @@
           <div class="fu-title-row"><h2>Choose your people</h2><span class="fu-live"><i></i> Draft only</span></div>
           <p>Start with a focused list of recipients. Add names and compose links, then prepare the messages you want to send.</p>
         </div>
-        <div class="fu-hero-actions"><button type="button" class="sk-button primary" data-go-view="messages">Next: write messages â†’</button></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button primary" data-go-view="messages">Next: write messages</button></div>
       </header>
       <div class="out-layout">
         <article class="fu-panel out-panel">
@@ -310,7 +310,7 @@
           </details>
           <div class="session-missing" id="sessionMissing" hidden>
             <span class="session-missing-icon" data-ico="key"></span>
-            <div class="session-missing-copy"><b id="sessionMissingTitle">No LinkedIn session cookie saved</b><p id="sessionMissingText">Outreach cannot sign in without your <code>li_at</code> cookie. Open â€œLinkedIn sessionâ€ above and paste it before you start.</p></div>
+            <div class="session-missing-copy"><b id="sessionMissingTitle">No LinkedIn session cookie saved</b><p id="sessionMissingText">Outreach cannot sign in without your <code>li_at</code> cookie. Open "LinkedIn session" above and paste it before you start.</p></div>
             <button type="button" class="sk-button" id="focusSession">Add session cookie</button>
           </div>
           <div class="row2 out-fields">
@@ -323,7 +323,7 @@
           <div class="out-check">
             <div class="live-list-action">
               <button type="button" class="sk-button" id="checkOutreachList"><span data-ico="radar"></span> Check all recipients on LinkedIn</button>
-              <span class="out-check-note">Reads the full list Â· sends nothing Â· may mark conversations read</span>
+              <span class="out-check-note">Reads the full list · sends nothing · may mark conversations read</span>
             </div>
           </div>
         </article>
@@ -354,7 +354,7 @@
           <div class="fu-title-row"><h2>Make it personal</h2><span class="fu-live"><i></i> Reply-safe</span></div>
           <p>Write the opening message and the optional follow-up. [Name] becomes the first name, and a recorded reply always blocks the send.</p>
         </div>
-        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="controls">Next: review settings â†’</button></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="controls">Next: review settings</button></div>
       </header>
       <div class="msg-layout">
         <article class="fu-panel msg-panel">
@@ -410,7 +410,7 @@
           <div class="fu-title-row"><h2>Previous messages</h2><span class="fu-live"><i></i> Duplicate-safe</span></div>
           <p>Keep pitches you have used before so the app can spot repetition and keep new outreach fresh.</p>
         </div>
-        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="messages">Open messages â†’</button></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="messages">Open messages</button></div>
       </header>
       <div class="msg-layout">
         <article class="fu-panel msg-panel">
@@ -445,7 +445,7 @@
           <div class="fu-title-row"><h2>Set your pace</h2><span class="fu-live"><i></i> Safe defaults</span></div>
           <p>Review your settings before starting outreach. Reply and opt-out protections stay in place whichever mode you choose.</p>
         </div>
-        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients â†’</button></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients</button></div>
       </header>
       <article class="fu-panel out-pace focused-pace">
         <div>
@@ -476,9 +476,9 @@
           <label class="switch out-switch"><input type="checkbox" id="ai_check" checked><span class="sl"></span></label>
         </div>
         <div class="states out-states">
-          <div class="st-card st-new"><span class="si" data-ico="seedling"></span><div><b>New â€” no prior contact</b><p>Sends your Opener.</p></div></div>
-          <div class="st-card st-follow"><span class="si" data-ico="send"></span><div><b>No reply â€” you pitched, silence</b><p>Sends your Follow-up.</p></div></div>
-          <div class="st-card st-reply"><span class="si" data-ico="reply"></span><div><b>Replied â€” they responded</b><p>Left alone &amp; flagged, never re-pitched.</p></div></div>
+          <div class="st-card st-new"><span class="si" data-ico="seedling"></span><div><b>New — no prior contact</b><p>Sends your Opener.</p></div></div>
+          <div class="st-card st-follow"><span class="si" data-ico="send"></span><div><b>No reply — you pitched, silence</b><p>Sends your Follow-up.</p></div></div>
+          <div class="st-card st-reply"><span class="si" data-ico="reply"></span><div><b>Replied — they responded</b><p>Left alone &amp; flagged, never re-pitched.</p></div></div>
         </div>
       </article>
       <article class="fu-panel out-panel">
@@ -494,7 +494,7 @@
           <div><label class="lbl" for="max_wait">Max wait (s)</label><input class="inp" type="number" id="max_wait" value="180" min="0"></div>
           <div><label class="lbl" for="pre_send_wait">Review (s)</label><input class="inp" type="number" id="pre_send_wait" value="10" min="0"></div>
         </div>
-        <div class="banner"><span data-ico="shield"></span><div><b>Sending limits</b> â€” set a daily cap and active hours before starting a run.</div></div>
+        <div class="banner"><span data-ico="shield"></span><div><b>Sending limits</b> — set a daily cap and active hours before starting a run.</div></div>
         <div class="row3">
           <div><label class="lbl" for="daily_cap">Daily cap</label><input class="inp" type="number" id="daily_cap" value="0" min="0" placeholder="0 = off"></div>
           <div><label class="lbl" for="active_start">Active from (h)</label><input class="inp" type="number" id="active_start" min="0" max="23" placeholder="9"></div>
@@ -520,7 +520,7 @@
       <article class="fu-panel out-panel">
         <div class="section-heading out-panel-heading">
           <div class="out-heading-copy">
-            <span class="eyebrow">LEADS Â· DETAILED STATUS</span>
+            <span class="eyebrow">LEADS · DETAILED STATUS</span>
             <h3>Run results</h3>
             <p>Every recipient, with their recorded outcome.</p>
           </div>
@@ -547,7 +547,7 @@
           <div class="fu-title-row"><h2>Conversation scraper</h2><span class="fu-live"><i></i> Manual capture</span></div>
           <p>Open selected conversations to capture their history and prepare notes.</p>
         </div>
-        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients â†’</button></div>
+        <div class="fu-hero-actions"><button type="button" class="sk-button" data-go-view="setup">Back to recipients</button></div>
       </header>
       <article class="fu-panel out-panel">
         <div class="section-heading out-panel-heading">
@@ -593,15 +593,15 @@
         <div class="fu-hero-actions"><button type="button" class="sk-button" id="dashboardScan"><span data-ico="inbox"></span> Check previews</button><button type="button" class="sk-button primary" id="dashboardFollowups"><span data-ico="message"></span> Open follow-ups</button></div>
       </header>
       <p id="dashboardNotice" class="feedback" role="status" hidden></p>
-      <div class="fu-kpis dash-kpis" id="memoryStats"><p class="subtle">Loading saved relationshipsâ€¦</p></div>
+      <div class="fu-kpis dash-kpis" id="memoryStats"><p class="subtle">Loading saved relationships…</p></div>
       <section class="pipeline-section fu-panel">
-        <div class="section-heading"><div><span class="eyebrow">RELATIONSHIPS</span><h3>Where your conversations stand</h3></div><span class="subtle">History fills the first stages Â· set later stages in Follow-ups</span></div>
+        <div class="section-heading"><div><span class="eyebrow">RELATIONSHIPS</span><h3>Where your conversations stand</h3></div><span class="subtle">History fills the first stages · set later stages in Follow-ups</span></div>
         <div id="relationshipPipeline"></div>
       </section>
       <div class="dashboard-grid">
         <article class="card fu-panel">
           <div class="section-heading"><div><span class="eyebrow">FOCUS</span><h3>Your attention list</h3></div><span class="subtle" id="attentionCount">Replies and reminders</span></div>
-          <div id="nextActions"><p class="quiet-empty">Loading replies and remindersâ€¦</p></div>
+          <div id="nextActions"><p class="quiet-empty">Loading replies and reminders…</p></div>
         </article>
         <article class="card fu-panel">
           <div class="section-heading"><div><span class="eyebrow">SIDEKICK</span><h3>Extension connection</h3></div><span class="status-pill" id="monitorBadge">Waiting</span></div>
@@ -627,14 +627,14 @@
         <section class="fu-list-pane"><div class="fu-list-head"><div><span class="fu-list-title">Conversation queue</span><span class="fu-list-count" id="fuListCount"></span></div><span class="fu-sort-note"><span data-ico="filter"></span> Newest first</span></div><div id="memoryContacts" class="conversation-list"></div></section>
         <article id="contactDetail" class="contact-detail card fu-detail"><div class="fu-empty"><span class="fu-empty-icon" data-ico="inbox"></span><h3>Choose a conversation</h3><p>Their history, next step and reminder will appear here.</p><button type="button" class="sk-button" data-go-filter="due">Show due follow-ups</button></div></article>
       </div>
-      <details class="workspace-tools fu-manage"><summary>Manage contacts <span>Import, add links & export</span></summary><div class="tools-body">      <details class="contact-tools"><summary>Add message links</summary><p class="hint">Paste one LinkedIn message URL per line, or paste a copied URL column. Saved links are available for manual review. Adding them does not open conversations.</p><label for="messageUrls">LinkedIn message URLs</label><textarea id="messageUrls" class="inp" rows="4" placeholder="https://www.linkedin.com/messaging/compose/?recipient=â€¦&#10;https://www.linkedin.com/messaging/thread/â€¦"></textarea><label for="messageUrlsDate">Sending date for this batch (optional)<input id="messageUrlsDate" type="date" class="inp"></label><p class="hint">Only set this if you know when you sent outreach to these contacts. Leave it empty otherwise.</p><button type="button" class="sk-button primary" id="addCheckUrls">Save links</button><p class="feedback" id="messageUrlsFeedback" role="status" aria-live="polite"></p></details>      <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details><div id="secondaryTools" class="detail-actions"></div></div></details>
+      <details class="workspace-tools fu-manage"><summary>Manage contacts <span>Import, add links & export</span></summary><div class="tools-body">      <details class="contact-tools"><summary>Add message links</summary><p class="hint">Paste one LinkedIn message URL per line, or paste a copied URL column. Saved links are available for manual review. Adding them does not open conversations.</p><label for="messageUrls">LinkedIn message URLs</label><textarea id="messageUrls" class="inp" rows="4" placeholder="https://www.linkedin.com/messaging/compose/?recipient=…&#10;https://www.linkedin.com/messaging/thread/…"></textarea><label for="messageUrlsDate">Sending date for this batch (optional)<input id="messageUrlsDate" type="date" class="inp"></label><p class="hint">Only set this if you know when you sent outreach to these contacts. Leave it empty otherwise.</p><button type="button" class="sk-button primary" id="addCheckUrls">Save links</button><p class="feedback" id="messageUrlsFeedback" role="status" aria-live="polite"></p></details>      <details class="contact-tools"><summary>Add contacts or import your sheet</summary><div class="row2"><label>Name<input id="memoryName" class="inp" placeholder="Full name"></label><label>LinkedIn URL<input id="memoryUrl" class="inp" type="url" placeholder="Profile or conversation URL"></label></div><button type="button" id="addMemory" class="sk-button">Add contact</button><label class="file-label">Import CSV / TSV<input id="memoryImport" type="file" accept=".csv,.tsv,.txt,text/csv"></label><label>Or paste rows directly from your sheet<textarea id="sheetPaste" class="inp" rows="3" placeholder="Paste complete rows here, with or without column headings"></textarea></label><button type="button" id="importPaste" class="sk-button">Import pasted rows</button></details><div id="secondaryTools" class="detail-actions"></div></div></details>
     </section>
   </main>
 
   <aside class="monitor" id="runActivity" aria-label="Run activity">
     <header class="act-head">
       <div><span class="eyebrow">LIVE MONITOR</span><h2>Run activity</h2></div>
-      <button type="button" id="activityClose" class="act-close" aria-label="Close activity" title="Close activity">Ã—</button>
+      <button type="button" id="activityClose" class="act-close" aria-label="Close activity" title="Close activity">×</button>
     </header>
     <section class="act-progress-card">
       <div class="ring-wrap"><div class="ring">
@@ -726,7 +726,7 @@
   $('activityClose').onclick=()=>toggleActivity(false);
   function slotHTML(n){return `<div class="slot" data-slot="${n}"><div class="slot-top"><span class="slot-name"><span class="slot-badge">${n}</span> Slot ${n}</span><span class="bcount">1 bubble</span></div><textarea class="inp msg-input" rows="3" placeholder="Hey [Name], ..."></textarea><div class="extras"></div><button type="button" class="addbtn">${ico('plus')} Add follow-up bubble</button></div>`;}
   function addExtra(slot,val){const w=document.createElement('div');w.className='extra';
-    w.innerHTML=`<div class="arrow">â†“ THEN</div><textarea class="inp msg-input" rows="2" placeholder="Follow-up bubble..."></textarea><button type="button" class="rm">${ico('x')}</button>`;
+    w.innerHTML=`<div class="arrow">↓ THEN</div><textarea class="inp msg-input" rows="2" placeholder="Follow-up bubble..."></textarea><button type="button" class="rm">${ico('x')}</button>`;
     if(val!=null)w.querySelector('textarea').value=val;
     w.querySelector('.rm').onclick=()=>{w.remove();counts();scheduleSave();};
     slot.querySelector('.extras').appendChild(w);}
@@ -770,7 +770,7 @@
     if(!v){
       el.hidden=false;
       $('sessionMissingTitle').textContent='No LinkedIn session cookie saved';
-      $('sessionMissingText').innerHTML='Outreach cannot sign in without your <code>li_at</code> cookie. Open \u201cLinkedIn session\u201d above and paste it before you start.';
+      $('sessionMissingText').innerHTML='Outreach cannot sign in without your <code>li_at</code> cookie. Open "LinkedIn session" above and paste it before you start.';
       return false;
     }
     if(/\s/.test(v)){
@@ -817,7 +817,7 @@
   function renderLeads(){const body=$('leadsBody'),ents=Object.entries(dmLeads);
     const rows=ents.filter(([n,i])=>{const st=i.status||'pending';return leadFilter==='all'||st===leadFilter||(leadFilter==='fail'&&st==='uncertain');});
     if(!rows.length){body.innerHTML='<tr><td colspan="6"><div class="empty">Nothing here yet.</div></td></tr>';return;}
-    body.innerHTML=rows.slice(0,leadLimit).map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${esc(i.name||name)}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${esc(i.lastMsg||'')}</td><td>${i.url?`<a href="${esc(i.url)}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');if(rows.length>leadLimit){body.insertAdjacentHTML('beforeend',`<tr><td colspan="6"><button type="button" class="sk-button" id="moreLeads">Show 80 more Â· ${rows.length-leadLimit} remaining</button></td></tr>`);$('moreLeads').onclick=()=>{leadLimit+=80;renderLeads();};}}
+    body.innerHTML=rows.slice(0,leadLimit).map(([name,i],idx)=>`<tr><td>${idx+1}</td><td><b>${esc(i.name||name)}</b></td><td>${badge(i.status||'pending')}</td><td>${i.attempts||1}</td><td style="color:var(--muted);font-size:.8rem;max-width:340px;">${esc(i.lastMsg||'')}</td><td>${i.url?`<a href="${esc(i.url)}" target="_blank">${ico('ext')}</a>`:''}</td></tr>`).join('');if(rows.length>leadLimit){body.insertAdjacentHTML('beforeend',`<tr><td colspan="6"><button type="button" class="sk-button" id="moreLeads">Show 80 more · ${rows.length-leadLimit} remaining</button></td></tr>`);$('moreLeads').onclick=()=>{leadLimit+=80;renderLeads();};}}
 
   function updateTable(){const box=$('statusTable'),ents=Object.entries(dmLeads);let sent=0,fail=0,pend=0,skip=0,reply=0;
     for(const [,inf] of ents){if(inf.status==='pass')sent++;else if(inf.status==='reply')reply++;else if(inf.status==='fail'||inf.status==='uncertain')fail++;else if(inf.status==='skip')skip++;else pend++;}
@@ -841,7 +841,7 @@
   $('startBtn').onclick=()=>$('dmForm').requestSubmit();
   $('pauseBtn').onclick=async()=>{await fetch('/pause',{method:'POST'});setBotState('paused');};
   $('resumeBtn').onclick=async()=>{await fetch('/resume',{method:'POST'});setBotState('running');};
-  $('stopBtn').onclick=async()=>{await fetch('/stop',{method:'POST'});$('stateDisplay').textContent='Stoppingâ€¦';$('startBtn').disabled=true;};
+  $('stopBtn').onclick=async()=>{await fetch('/stop',{method:'POST'});$('stateDisplay').textContent='Stopping…';$('startBtn').disabled=true;};
   $('resetBtn').onclick=async()=>{const response=await fetch('/reset',{method:'POST'});if(!response.ok){const j=await response.json();alert(j.message);return;}setBotState('idle');dmLeads={};logHist=[];updateTable();$('log').innerHTML='';};
   async function abortCurrent(){await fetch('/skip',{method:'POST'});const b=$('skipBtn');b.style.transform='scale(.85)';setTimeout(()=>b.style.transform='',180);}
   $('skipBtn').onclick=abortCurrent;
@@ -849,7 +849,7 @@
 
   function isTech(l){return /GetHandleVerifier|BaseThreadInitThunk|RtlGetAppContainerNamedObjectPath|Stacktrace:|\(Session info:|No symbol|\[0x[0-9a-fA-F]+\]|webdriver-manager|Traceback \(most recent call last\):|File ".*", line/.test(l);}
   function applyStatus(log){for(const name of Object.keys(dmLeads)){if(!log.includes(name))continue;
-    if(log.includes('[REPLY] '+name)||(log.includes('â†’ REPLIED')&&log.includes(name))){dmLeads[name].status='reply';dmLeads[name].lastMsg=log.replace(/^\[[A-Z]+\]\s*/,'');}
+    if(log.includes('[REPLY] '+name)||(log.includes('→ REPLIED')&&log.includes(name))){dmLeads[name].status='reply';dmLeads[name].lastMsg=log.replace(/^\[[A-Z]+\]\s*/,'');}
     else if(log.includes('[VERIFY] Message confirmed sent to '+name)||log.includes('[VERIFY] Message accepted by LinkedIn for '+name)||log.includes('already in '+name)||log.includes('already sent')){dmLeads[name].status='pass';dmLeads[name].lastMsg=log.replace(/^\[[A-Z]+\]\s*/,'');}
     else if(log.includes('[SKIP] Aborted send to '+name)){dmLeads[name].status='skip';dmLeads[name].lastMsg='Aborted by user';}
     else if(log.includes('no follow-up')&&log.includes(name)){dmLeads[name].status='skip';dmLeads[name].lastMsg='No reply, no follow-up set';}
@@ -866,9 +866,9 @@
     let advice=null;
     const openDetailed=()=>{const c=$('showDetailedLogs');if(c&&!c.checked){c.checked=true;logSignature='';fetchLogs();}};
     if(!hasCookie){
-      advice={title:'LinkedIn session missing',text:'Paste your li_at cookie in Outreach \u2192 LinkedIn session. The run cannot sign in without it.',action:'Add session cookie',act:openSessionField};
+      advice={title:'LinkedIn session missing',text:'Paste your li_at cookie in Outreach > LinkedIn session. The run cannot sign in without it.',action:'Add session cookie',act:openSessionField};
     } else if(/\[ERROR\][^\n]*(login page|li_at cookie is missing|invalid or expired|Session expired|signed this account out)|Not logged in|li_at cookie invalid/i.test(recent)){
-      advice={title:'Session expired or rejected',text:'LinkedIn did not accept the li_at cookie. Copy a fresh li_at from a signed-in browser, paste it in Outreach \u2192 LinkedIn session, then start again.',action:'Update session cookie',act:openSessionField};
+      advice={title:'Session expired or rejected',text:'LinkedIn did not accept the li_at cookie. Copy a fresh li_at from a signed-in browser, paste it in Outreach > LinkedIn session, then start again.',action:'Update session cookie',act:openSessionField};
     } else if(/\[FAIL\][^\n]*(LinkedIn refused the send|NOT sent)|Message was not confirmed as sent|Message could not be confirmed/i.test(recent)){
       advice={title:'A message was not confirmed',text:'Open the conversation on LinkedIn to check delivery. Detailed activity shows the exact reason (for example a send error or a recipient check). If nothing arrived, retry that row.',action:'Open detailed activity',act:openDetailed};
     } else if(/\[FAIL\][^\n]*(Message box not found|Conversation did not load|Could not confirm recipient)/i.test(recent)){
@@ -905,7 +905,7 @@
     if(signature!==rowSignature){rowSignature=signature;dmLeads={};for(const [key,row] of Object.entries(snapshot.rows||{})){dmLeads[key]={...row,status:({sent:'pass',failed:'fail',reply:'reply',skip:'skip',uncertain:'uncertain'})[row.status]||'pending',lastMsg:row.last_msg};}updateTable();}
     setBotState(snapshot.running?(snapshot.paused?'paused':'running'):'idle');
     const m=snapshot.metrics||{},minutes=Math.floor((m.elapsed_seconds||0)/60);
-    $('runPerformance').textContent=`${m.confirmed_messages||0} messages confirmed Â· ${minutes} min elapsed${m.messages_per_hour?' Â· '+m.messages_per_hour+'/hour observed':''}${m.remaining_seconds!=null?' Â· about '+Math.ceil(m.remaining_seconds/60)+' min remaining':''}${m.current?' Â· '+m.current:''}`;
+    $('runPerformance').textContent=`${m.confirmed_messages||0} messages confirmed · ${minutes} min elapsed${m.messages_per_hour?' · '+m.messages_per_hour+'/hour observed':''}${m.remaining_seconds!=null?' · about '+Math.ceil(m.remaining_seconds/60)+' min remaining':''}${m.current?' · '+m.current:''}`;
     if(lastWait!==null&&botState!=='idle')updateCountdown(lastWait);
     consoleBusy=false;clearTimeout(consoleTimer);consoleTimer=setTimeout(fetchLogs,document.hidden?12000:snapshot.running?2000:8000);
   }
@@ -931,10 +931,10 @@
     const body=rows.length?rows.map(r=>'<tr>'+r.map(cell).join('')+'</tr>').join(''):`<tr><td colspan="${SHEET_COLS.length}"><div class="empty">Nothing scraped yet.</div></td></tr>`;
     $('scrapeSheet').innerHTML=`<div class="card" style="padding:14px;"><div style="overflow-x:auto;"><table class="ltable">${head}${body}</table></div></div>`;}
   function fallbackCopy(text,cb){const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.left='-9999px';document.body.appendChild(t);t.select();try{document.execCommand('copy');}catch(e){}document.body.removeChild(t);cb&&cb();}
-  function copyToClip(text,label){const done=()=>{$('copyMsg').textContent='Copied '+label+' âœ“';setTimeout(()=>$('copyMsg').textContent='',2600);};
+  function copyToClip(text,label){const done=()=>{$('copyMsg').textContent='Copied '+label+' ✓';setTimeout(()=>$('copyMsg').textContent='',2600);};
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(done,()=>fallbackCopy(text,done));else fallbackCopy(text,done);}
   // CSV/TSV quoting: wrap a cell in quotes (doubling internal quotes) whenever it
-  // contains a tab, newline or quote â€” so the multi-line Conversation cell lands in
+  // contains a tab, newline or quote — so the multi-line Conversation cell lands in
   // ONE cell with soft line breaks instead of breaking the row.
   function tsvCell(v){v=String(v==null?'':v);return /[\t\n\r"]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
   function copySheet(){if(!scrapeCurrent.length){alert('Nothing scraped yet.');return;}
@@ -944,7 +944,7 @@
     const txt=scrapeCurrent.map(r=>{const n=r.note||{};
       const conv=(r.messages||[]).map(m=>{const lead=isLead(r.name,m.sender);return (lead?(r.name||'Lead'):'Me')+(m.time?' ('+m.time+')':'')+': '+(m.text||'');}).join('\n');
       return '========================================\n'+
-        (r.name||'Unknown')+'  â€”  '+r.count+' messages  â€”  scraped '+(r.scraped_at||'').replace('T',' ')+'\n'+
+        (r.name||'Unknown')+'  —  '+r.count+' messages  —  scraped '+(r.scraped_at||'').replace('T',' ')+'\n'+
         'State: '+(n.state||'-')+'   |   Follow-up: '+(n.followup||'-')+'\n'+
         'Summary: '+(n.summary||'-')+'\n'+
         'Facts: '+(n.key_facts||'-')+'\n'+
@@ -965,20 +965,20 @@
       else delta='<span class="delta same">no change</span>';
       const newFrom=prev?prev.count:0,note=r.note;let noteHTML='';
       if(note){const fu=(note.followup||(note.should_followup?'recommended':'optional')).toLowerCase();
-        const fuMap={moved:['moved','ðŸ“± moved to WhatsApp'],recommended:['fu','âœ“ follow up'],optional:['opt','~ optional'],skip:['nofu','âœ— skip']};
+        const fuMap={moved:['moved','📱 moved to WhatsApp'],recommended:['fu','✓ follow up'],optional:['opt','~ optional'],skip:['nofu','✗ skip']};
         const ft=fuMap[fu]||fuMap.optional;
         noteHTML=`<div class="sc-note"><div class="sm">${(note.summary||'').replace(/</g,'&lt;')}</div>
           ${note.key_facts&&note.key_facts!=='none noted'?`<div class="facts"><b>Facts:</b> ${(note.key_facts).replace(/</g,'&lt;')}</div>`:''}
           <div class="sc-tags"><span class="sc-tag">${(note.state||'').replace(/_/g,' ')}</span>
           <span class="sc-tag ${ft[0]}">${ft[1]}</span>
-          ${note.phone?`<span class="sc-tag ph">ðŸ“± ${(note.phone).replace(/</g,'&lt;')}</span>`:''}
-          ${note.suggested_action?`<span class="sc-tag act">â†’ ${(note.suggested_action).replace(/</g,'&lt;')}</span>`:''}</div></div>`;}
+          ${note.phone?`<span class="sc-tag ph">📱 ${(note.phone).replace(/</g,'&lt;')}</span>`:''}
+          ${note.suggested_action?`<span class="sc-tag act">→ ${(note.suggested_action).replace(/</g,'&lt;')}</span>`:''}</div></div>`;}
       else if(r.error)noteHTML=`<div class="sc-note"><div class="sm" style="color:var(--red)">Error: ${r.error.replace(/</g,'&lt;')}</div></div>`;
       const msgs=(r.messages||[]).map((m,i)=>{const lead=isLead(r.name,m.sender),isNew=prev!=null&&i>=newFrom;
         return `<div class="msg ${lead?'lead':'me'} ${isNew?'new-msg':''}"><div class="who">${(m.sender||(lead?r.name:'Me')).replace(/</g,'&lt;')}</div><div class="bub">${(m.text||'').replace(/</g,'&lt;')}</div>${m.time?`<div class="tm">${m.time.replace(/</g,'&lt;')}</div>`:''}</div>`;}).join('');
       return `<div class="scrape-card"><div class="sc-top"><div class="sc-av">${(r.name||'?').slice(0,2).toUpperCase()}</div>
         <div style="flex:1;min-width:0;"><div class="sc-name">${(r.name||'Unknown').replace(/</g,'&lt;')}</div>
-        <div class="sc-meta"><span>${ico('message')} ${r.count} messages</span>${r.note&&r.note.phone?`<span style="color:#25d366;font-weight:700;">ðŸ“± ${esc(r.note.phone)}</span>`:''}<span>${ico('clock')} ${(r.scraped_at||'').replace('T',' ')}</span></div></div>${delta}</div>
+        <div class="sc-meta"><span>${ico('message')} ${r.count} messages</span>${r.note&&r.note.phone?`<span style="color:#25d366;font-weight:700;">📱 ${esc(r.note.phone)}</span>`:''}<span>${ico('clock')} ${(r.scraped_at||'').replace('T',' ')}</span></div></div>${delta}</div>
         ${noteHTML}
         <button type="button" class="sc-toggle" data-i="${idx}">${ico('chevron')} View full conversation (${r.count})</button>
         <div class="sc-thread" id="thread-${idx}">${msgs||'<div class="empty">No messages.</div>'}</div></div>`;}).join('');
@@ -987,7 +987,7 @@
     store.set('scrape_latest',JSON.stringify({at:new Date().toISOString(),results}));store.set('scrape_baseline',JSON.stringify(base));}
   async function pollScrape(){let d;try{d=await(await fetch('/scrape_results')).json();}catch(e){return;}
     const st=d.status||{},res=d.results||[];$('navScrape').textContent=res.length;
-    $('scrapeProg').textContent=st.running?`Scraping ${st.done}/${st.total}...`:(res.length?`Done Â· ${res.length} scraped`:'');
+    $('scrapeProg').textContent=st.running?`Scraping ${st.done}/${st.total}...`:(res.length?`Done · ${res.length} scraped`:'');
     renderScrape(res);
     if(!st.running){if(scrapePoll){clearInterval(scrapePoll);scrapePoll=null;}$('scrapeBtn').disabled=false;if(res.length)finalizeScrape(res);}}
   $('scrapeBtn').onclick=async()=>{const urls=$('scrape_urls').value.split('\n').map(s=>s.trim()).filter(Boolean);
@@ -1007,7 +1007,7 @@
     if(l&&l.results){renderScrape(l.results);$('navScrape').textContent=l.results.length;}else renderScrape([]);})();
 
   let batchSubmitting=false;
-  function paceSummary(){const low=Number($('min_wait').value)||0,high=Number($('max_wait').value)||0,review=Number($('pre_send_wait').value)||0;$('paceSummary').textContent=`Added pause: ${low===high?low:low+'â€“'+high}s between sends Â· ${review}s review window. Actual speed appears during your run.`;}
+  function paceSummary(){const low=Number($('min_wait').value)||0,high=Number($('max_wait').value)||0,review=Number($('pre_send_wait').value)||0;$('paceSummary').textContent=`Added pause: ${low===high?low:low+'–'+high}s between sends · ${review}s review window. Actual speed appears during your run.`;}
   $('focusedPace').onclick=()=>{
     for(const id of ['min_wait','max_wait','pre_send_wait'])$(id).value='0';
     for(const id of ['ai_check','random_mouse','scroll_feed','visit_sections','session_refresh'])$(id).checked=false;
@@ -1021,7 +1021,7 @@
       if(!checkSession()){
         openSessionField();
         const v=($('li_at').value||'').trim();
-        throw Error(!v?'Add your li_at session cookie in Outreach \u2192 LinkedIn session before starting.':
+        throw Error(!v?'Add your li_at session cookie in Outreach > LinkedIn session before starting.':
           /\s/.test(v)?'The li_at cookie contains spaces or line breaks. Paste it again as one continuous value.':
           'The li_at cookie looks incomplete. Copy the full li_at value from your browser\u2019s LinkedIn cookies.');
       }
