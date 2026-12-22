@@ -87,7 +87,7 @@ def inspect(driver,api,name,url,own_name,full_history=False,stop=None):
     deadline=time.monotonic()+12
     header=''
     while time.monotonic()<deadline and not stop.is_set():
-        if api._logged_out(driver): raise RuntimeError('LinkedIn requested login. Check stopped; refresh your session in Outreach.')
+        if api._logged_out(driver): raise RuntimeError('LinkedIn asked for login. Your li_at cookie is missing or expired - paste a fresh li_at in Outreach \u2192 LinkedIn session and check again.')
         if hasattr(api, '_read_header_name'):
             h_val = api._read_header_name(driver)
             candidates = [h_val] if h_val else []
@@ -177,7 +177,8 @@ def start(api,data):
     state=_state()
     rows=recipients(data)
     cookie=data.get('li_at','').strip()
-    if not cookie: raise ValueError('Add your LinkedIn session in Outreach connection settings first.')
+    if not cookie: raise ValueError('Add your li_at session cookie in Outreach \u2192 LinkedIn session first.')
+    if any(ch.isspace() for ch in cookie) or len(cookie)<20: raise ValueError('The li_at cookie looks incomplete. Paste the full li_at value as one continuous string.')
     with memory.connect() as db:
         row=db.execute("SELECT value FROM settings WHERE key='monitor'").fetchone()
         own_saved=db.execute("SELECT value FROM settings WHERE key='own_name'").fetchone()

@@ -112,7 +112,7 @@ const {panel,editor}=panels[0];
 if(editor.getAttribute('aria-disabled')==='true'||queryAllDeep('[aria-busy="true"],.artdeco-loader,.msg-s-message-list__loading-indicator',panel).some(visible))return {ready:false,reason:'Conversation is still loading',messages:[]};
 if(arguments[1]==='editor')return editor;
 if(arguments[1]==='editor_text')return editor.innerText||editor.textContent||'';
-if(arguments[1]==='send_button')return queryAllDeep('.msg-form__send-button,.msg-form button[type="submit"],button',panel).find(b=>visible(b)&&!b.disabled&&(b.matches('.msg-form__send-button,.msg-form button[type="submit"]')||clean(b.innerText)==='send'||clean(b.getAttribute('aria-label'))==='send'||clean(b.innerText).includes('send')))||null;
+if(arguments[1]==='send_button')return queryAllDeep('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"],button',panel).find(b=>visible(b)&&!b.disabled&&(b.matches('.msg-form__send-button,.msg-form button[type="submit"],[data-control-name="send"]')||clean(b.innerText)==='send'||clean(b.getAttribute('aria-label'))==='send'||clean(b.getAttribute('aria-label')).startsWith('send ')||clean(b.innerText).includes('send')))||null;
 
 const isSduiMetaText=t=>{
  const s=(t||'').replace(/\s+/g,' ').trim();
@@ -249,13 +249,13 @@ def find_editor(driver, name, allow_single=False):
     return result if result is not None and not isinstance(result, dict) else None
 
 
-def find_send_button(driver, name):
-    result=driver.execute_script(SCRIPT,name,'send_button')
+def find_send_button(driver, name, allow_single=False):
+    result=driver.execute_script(SCRIPT,name,'send_button',allow_single)
     return result if result is not None and not isinstance(result,dict) else None
 
 
-def editor_text(driver, name):
-    result=driver.execute_script(SCRIPT,name,'editor_text')
+def editor_text(driver, name, allow_single=False):
+    result=driver.execute_script(SCRIPT,name,'editor_text',allow_single)
     return result if isinstance(result,str) else None
 
 

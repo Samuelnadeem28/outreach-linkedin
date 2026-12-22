@@ -163,3 +163,13 @@
   #runActivity .act-live i,#runActivity #log span{animation:none}
   #runActivity .dl,#runActivity .act-close{transition:none}
 }
+
+/* ---------- What to do advice ---------- */
+#runActivity .act-advice{border-color:#f0d9a8;background:linear-gradient(180deg,#fffdf7,#fff8ec)}
+#runActivity .act-advice[hidden]{display:none}
+#runActivity .act-advice .eyebrow{color:#a9762f}
+#runActivity .act-advice h3{color:#5d4310}
+#runActivity .act-advice p{margin:0 0 10px;font-size:11px;line-height:1.65;color:#7a5c20}
+#runActivity .act-advice .sk-button{width:100%;background:#fff;border-color:#e6d3a8;color:#7a5c20}
+#runActivity .act-advice .sk-button:hover{background:#fff7e6;border-color:#dcc28d}
+#runActivity .act-advice .sk-button[hidden]{display:none}

@@ -96,6 +96,18 @@ def _recipient_names_match(expected, found):
     return False
 
 
+def _message_signature(text):
+    """Punctuation-insensitive signature so sent messages are matched even when
+    LinkedIn re-renders quotes, dashes, emoji or paragraph breaks."""
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").casefold()).strip()
+
+
+def _message_matches(needle_sig, haystack):
+    if not needle_sig:
+        return False
+    return needle_sig in _message_signature(haystack)
+
+
 def _speaker_role(sender, lead_name="", header_name="", own_name="", direction_hint=None):
     """Accurately identify whether a transcript message is from 'me', 'lead', or 'unknown'.
     Never mislabels an unrecognized sender or lead name as 'me'."""
@@ -870,7 +882,22 @@ def _start_batch():
     if not data:
         return jsonify({"status": "error", "message": "No data provided"})
 
-    li_at = data.get("li_at")
+    li_at = (data.get("li_at") or "").strip()
+    if not li_at:
+        return jsonify({
+            "status": "error",
+            "message": "Add your li_at session cookie in Outreach \u2192 LinkedIn session before starting. Outreach cannot sign in without it."
+        }), 400
+    if re.search(r"\s", li_at):
+        return jsonify({
+            "status": "error",
+            "message": "The li_at cookie contains spaces or line breaks. Copy the full li_at value again as one continuous string."
+        }), 400
+    if len(li_at) < 20:
+        return jsonify({
+            "status": "error",
+            "message": "The li_at cookie looks incomplete. Copy the full li_at value from your browser's LinkedIn cookies."
+        }), 400
     name_rows = data.get("names", "").strip("\r\n").splitlines()
     url_rows = data.get("urls", "").strip("\r\n").splitlines()
     if len(name_rows) != len(url_rows) or any(bool(n.strip()) != bool(u.strip()) for n, u in zip(name_rows, url_rows)):
@@ -1016,15 +1043,32 @@ def _start_batch():
                 except Exception:
                     return False
 
+            def fail_pending(reason, detail):
+                """Make every unfinished row explain the setup problem instead of
+                leaving the table stuck on 'pending' with no visible cause."""
+                for row in dm_status_dict.values():
+                    if row.get('status') in (None, 'pending'):
+                        row['status'] = 'failed'
+                        row['last_msg'] = reason
+                log_queue.put(f"[ERROR] {detail}")
+
+            log_queue.put(f"[SETUP] li_at session cookie received ({len(li_at)} characters). Signing in...")
             driver = build_and_login()
-            log_queue.put("[PASS] Session cookie (li_at) set.")
+            log_queue.put("[AUTH] Session cookie (li_at) applied. Checking the signed-in account...")
 
             if not wait_and_find(driver, By.TAG_NAME, 'body', timeout=10):
-                log_queue.put("[ERROR] Could not load LinkedIn. Check your li_at cookie.")
+                fail_pending(
+                    "LinkedIn did not load - check your internet connection and li_at cookie",
+                    "Could not load LinkedIn. Paste a fresh li_at cookie in Outreach > LinkedIn session, then start again.",
+                )
                 driver.quit()
                 return
             if logged_out(driver):
-                log_queue.put("[ERROR] Not logged in - li_at cookie invalid or expired.")
+                fail_pending(
+                    "LinkedIn rejected the li_at cookie - paste a fresh one in Outreach",
+                    "LinkedIn is showing the login page, so the li_at cookie is missing, invalid or expired. "
+                    "Open linkedin.com while signed in, copy the current li_at cookie, paste it in Outreach > LinkedIn session, then start again.",
+                )
                 driver.quit()
                 return
             log_queue.put("[PASS] Logged in successfully.")
@@ -1105,11 +1149,18 @@ def _start_batch():
                     try:
                         driver = build_and_login()
                         if logged_out(driver):
-                            log_queue.put("[ERROR] Re-login failed (cookie expired). Stopping to protect the account.")
+                            fail_pending(
+                                "Session expired - paste a fresh li_at cookie in Outreach",
+                                "Re-login failed because the li_at cookie expired. Stopping to protect the account. "
+                                "Paste a fresh li_at in Outreach > LinkedIn session, then start again.",
+                            )
                             break
                         log_queue.put("[PASS] Browser restarted and logged in.")
                     except Exception as e:
-                        log_queue.put(f"[ERROR] Could not restart browser: {e}. Stopping.")
+                        fail_pending(
+                            "Browser could not restart - check Chrome and try again",
+                            f"Could not restart the browser: {e}. Stopping.",
+                        )
                         break
 
                 run_metrics["current"] = name
@@ -1130,9 +1181,11 @@ def _start_batch():
 
                 # Cookie expired mid-run? Stop safely instead of failing on every lead.
                 if logged_out(driver):
-                    log_queue.put("[ERROR] Session logged out (li_at expired). Stopping to protect the account.")
-                    dm_status_dict[lead_key]["status"] = "failed"
-                    dm_status_dict[lead_key]["last_msg"] = "Session expired"
+                    fail_pending(
+                        "Session expired - paste a fresh li_at cookie in Outreach",
+                        "LinkedIn signed this account out (li_at expired). Stopping to protect the account. "
+                        "Paste a fresh li_at in Outreach > LinkedIn session, then start again.",
+                    )
                     break
 
                 if random_mouse:
@@ -1237,13 +1290,25 @@ def _start_batch():
                         log_queue.put(f"[INFO] Header not readable; using the recipient-specific link and live transcript for '{expected_name}'.")
 
                 def already_in_thread(texts):
-                    normalize = lambda value: ' '.join((value or '').split())
-                    outgoing_texts = {
-                        normalize(m.get('text'))
+                    outgoing_texts = [
+                        _message_signature(m.get('text'))
                         for m in transcript
                         if _speaker_role(m.get('sender', ''), name, header_name or '', own_name, m.get('direction')) == 'me'
-                    }
-                    return any(normalize(text) in outgoing_texts for text in texts)
+                    ]
+                    for text in texts:
+                        sig = _message_signature(text)
+                        if not sig:
+                            continue
+                        if any(
+                            seen and (
+                                sig == seen
+                                or (len(sig) >= 12 and sig in seen)
+                                or (len(seen) >= 12 and seen in sig)
+                            )
+                            for seen in outgoing_texts
+                        ):
+                            return True
+                    return False
 
                 # Structured transcript (who said what), read straight from the DOM,
                 # for the AI gatekeeper. "sender" persists across grouped bubbles.
@@ -1498,7 +1563,11 @@ def _start_batch():
                     Returns 'sent', 'skipped' (user aborted), or 'failed'."""
                     nonlocal sent_today
                     personalized = text
-                    verify_snippet = ' '.join(personalized.split()).lower()[:60]
+                    # Punctuation-insensitive signature. LinkedIn rewrites quotes,
+                    # dashes and paragraph breaks, so a raw substring check could
+                    # miss a message that was actually delivered.
+                    verify_sig = _message_signature(personalized)
+                    verify_chunk = verify_sig[:60]
 
                     def message_in_thread():
                         try:
@@ -1508,17 +1577,22 @@ def _start_batch():
                             )
                             for b in bubbles:
                                 try:
-                                    b_norm = ' '.join((b.text or '').split()).lower()
-                                    if verify_snippet and verify_snippet in b_norm:
+                                    if _message_matches(verify_chunk, b.text or ''):
                                         return True
                                 except Exception:
                                     pass
                         except Exception:
                             pass
                         try:
-                            live_msgs = sending_reader.read(driver, header_name or name, stop_event, timeout=1, empty_settle=0) or []
+                            # Pass allow_single so provisional / transcript-first
+                            # conversations can still confirm delivery. Without it
+                            # a sent message looked unconfirmed and was re-sent.
+                            live_msgs = sending_reader.read(
+                                driver, header_name or name, stop_event,
+                                timeout=1, empty_settle=0, allow_single=provisional
+                            ) or []
                             for lm in live_msgs:
-                                if verify_snippet and verify_snippet in ' '.join((lm.get('text') or '').split()).lower():
+                                if _message_matches(verify_chunk, lm.get('text') or ''):
                                     return True
                         except Exception:
                             pass
@@ -1527,8 +1601,7 @@ def _start_batch():
                     def editor_has_text(box_el):
                         try:
                             cur = driver.execute_script("return arguments[0].innerText || arguments[0].textContent || '';", box_el) or ""
-                            cur_norm = ' '.join(cur.split()).lower()
-                            return bool(verify_snippet and verify_snippet[:25] in cur_norm)
+                            return _message_matches(verify_chunk[:30], cur)
                         except Exception:
                             return False
 
@@ -1546,8 +1619,24 @@ def _start_batch():
                             return ""
 
                     def editor_has_full_text(box_el):
-                        want = ' '.join(personalized.split()).lower()
-                        return bool(want and want in ' '.join(editor_text(box_el).split()).lower())
+                        want = _message_signature(personalized)
+                        return bool(want and want in _message_signature(editor_text(box_el)))
+
+                    def send_error_text():
+                        """Read the visible LinkedIn error/toast shown right after Send."""
+                        try:
+                            return driver.execute_script(r"""
+                            const sels=['.artdeco-toast-item__message','.artdeco-inline-feedback__message','.msg-form__error','[role="alert"]','.artdeco-toast-item'];
+                            for(const s of sels){
+                              for(const el of document.querySelectorAll(s)){
+                                const t=(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim();
+                                if(t) return t;
+                              }
+                            }
+                            return '';
+                            """) or ''
+                        except Exception:
+                            return ''
 
                     def type_message(box_el, text):
                         # Clipboard paste makes LinkedIn collapse blank lines, so a
@@ -1565,7 +1654,13 @@ def _start_batch():
                             # DOUBLE-SEND GUARD: if a previous attempt actually landed
                             # (verification merely lagged), never paste/send again.
                             if attempt > 0 and message_in_thread():
-                                log_queue.put(f"[VERIFY] Message already delivered to {name} — no resend.")
+                                try:
+                                    memory.mark_sent(url, text=personalized, name=header_name or name, source_url=driver.current_url)
+                                except Exception:
+                                    pass
+                                sent_today += 1
+                                run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
+                                log_queue.put(f"[VERIFY] Message confirmed sent to {name} (already delivered, no resend).")
                                 return 'sent'
                             box = find_msg_box()
                             if not box:
@@ -1641,7 +1736,7 @@ def _start_batch():
                             # Send: try recipient-scoped Send button, then XPaths, then Enter
                             send_btn = None
                             try:
-                                sb = sending_reader.find_send_button(driver, header_name or name)
+                                sb = sending_reader.find_send_button(driver, header_name or name, allow_single=provisional)
                                 if sb and sb.is_displayed() and sb.is_enabled():
                                     send_btn = sb
                             except Exception:
@@ -1669,7 +1764,9 @@ def _start_batch():
                             log_queue.put(f"[INFO] Send triggered for {name} (attempt {attempt+1}), verifying...")
 
                             confirmed = False
-                            for _ in range(20):
+                            # Give LinkedIn time to render the sent bubble. Poll the
+                            # transcript and composer together instead of trusting one.
+                            for _ in range(16):
                                 if message_in_thread():
                                     confirmed = True
                                     break
@@ -1684,32 +1781,53 @@ def _start_batch():
                                 run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
                                 log_queue.put(f"[VERIFY] Message confirmed sent to {name}")
                                 return 'sent'
-                            else:
-                                # DOUBLE-SEND PROTECTION: If the editor cleared after Send, LinkedIn likely
-                                # accepted the message; NEVER re-paste and risk sending duplicates.
-                                cur_box = find_msg_box()
-                                if cur_box and editor_is_empty(cur_box):
-                                    time.sleep(2)
-                                    if message_in_thread():
-                                        try:
-                                            memory.mark_sent(url, text=personalized, name=header_name or name, source_url=driver.current_url)
-                                        except Exception:
-                                            pass
-                                        sent_today += 1
-                                        run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
-                                        log_queue.put(f"[VERIFY] Message confirmed sent to {name}")
-                                        return 'sent'
-                                    log_queue.put(f"[WARN] Send cleared editor for {name}; NOT retrying to avoid duplicate messages.")
-                                    dm_status_dict[lead_key]["last_msg"] = "Send cleared editor; check LinkedIn to confirm delivery (no retry to avoid duplicate)"
-                                    return 'uncertain'
-                                log_queue.put(f"[WARN] Message NOT confirmed in thread for {name} (attempt {attempt+1}), retrying.")
-                                dm_status_dict[lead_key]["attempts"] = dm_status_dict[lead_key].get("attempts", 0) + 1
-                                time.sleep(1)
+
+                            # DOUBLE-SEND PROTECTION: a cleared composer means LinkedIn
+                            # accepted the message. The transcript may simply lag, so
+                            # never re-paste and risk a duplicate.
+                            cur_box = find_msg_box()
+                            composer_cleared = bool(cur_box and editor_is_empty(cur_box))
+                            if not composer_cleared:
+                                try:
+                                    cur_text = sending_reader.editor_text(driver, header_name or name, allow_single=provisional)
+                                    composer_cleared = cur_text is not None and not cur_text.strip()
+                                except Exception:
+                                    pass
+
+                            if composer_cleared:
+                                try:
+                                    memory.mark_sent(url, text=personalized, name=header_name or name, source_url=driver.current_url)
+                                except Exception:
+                                    pass
+                                sent_today += 1
+                                run_metrics['confirmed_messages'] = run_metrics.get('confirmed_messages', 0) + 1
+                                log_queue.put(f"[VERIFY] Message accepted by LinkedIn for {name} (composer cleared).")
+                                return 'sent'
+
+                            # LinkedIn sometimes shows the real reason in a toast or
+                            # inline error. Surface it instead of retrying blindly.
+                            err = send_error_text()
+                            if err and re.search(
+                                r"send|message|connect|inmail|limit|restrict|network|try again|couldn.t|could not|unable|failed",
+                                err, re.I
+                            ):
+                                log_queue.put(f"[FAIL] LinkedIn refused the send to {name}: {err}")
+                                dm_status_dict[lead_key]["last_msg"] = f"LinkedIn refused the send: {err}"
+                                return 'failed'
+
+                            log_queue.put(f"[WARN] Message NOT confirmed in thread for {name} (attempt {attempt+1}), retrying.")
+                            dm_status_dict[lead_key]["attempts"] = dm_status_dict[lead_key].get("attempts", 0) + 1
+                            time.sleep(1)
                         except Exception as e:
                             log_queue.put(f"[FAIL] Could not send to {name} (attempt {attempt+1}): {e}")
                             dm_status_dict[lead_key]["attempts"] = dm_status_dict[lead_key].get("attempts", 0) + 1
                             dm_status_dict[lead_key]["last_msg"] = str(e)
                             time.sleep(1)
+                    if not dm_status_dict[lead_key].get("last_msg") or dm_status_dict[lead_key]["last_msg"] in ("Waiting for this row", "Opening conversation"):
+                        dm_status_dict[lead_key]["last_msg"] = (
+                            "Send did not complete - LinkedIn did not accept the message after 3 tries. "
+                            "Open the conversation to check, then retry this row."
+                        )
                     return 'failed'
 
                 # 5. Send the message(s), with a gap between bubbles in sequence mode.
@@ -1772,7 +1890,10 @@ def _start_batch():
 
                 if failed_first:
                     dm_status_dict[lead_key]["status"] = "failed"
-                    dm_status_dict[lead_key]["last_msg"] = "Message could not be confirmed as sent"
+                    if not dm_status_dict[lead_key].get("last_msg") or dm_status_dict[lead_key]["last_msg"] in ("Waiting for this row", "Opening conversation"):
+                        dm_status_dict[lead_key]["last_msg"] = (
+                            "Message was not confirmed as sent - open the conversation and the detailed activity to see why"
+                        )
                     log_queue.put(f"[FAIL] Message NOT sent to {name} after retries.")
 
                 sent_count += 1
